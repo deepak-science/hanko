@@ -72,6 +72,31 @@ func FetchTags(repo, remote string) error {
 	return err
 }
 
+// OnRemote reports whether the remote has a tag called `name`.
+// It asks the remote directly: after a failed push the local refs say nothing about what the remote holds.
+func OnRemote(repo, remote, name string) (bool, error) {
+	ref := "refs/tags/" + name
+	cmd := exec.Command("git", "ls-remote", "--tags", remote, ref)
+	cmd.Dir = repo
+	// stdout only: stderr can carry transport chatter on a successful run.
+	out, err := cmd.Output()
+	if err != nil {
+		msg := ""
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			msg = strings.TrimSpace(string(exitErr.Stderr))
+		}
+		return false, fmt.Errorf("git ls-remote --tags %s %s: %w (%s)", remote, ref, err, msg)
+	}
+	// ls-remote patterns match on trailing path components, so compare the ref name exactly.
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == ref {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // EnsureAtHead is the idempotency-friendly compound operation:
 //   - if `name` already points at HEAD, no-op (returns alreadyExists=true, conflict=false)
 //   - if `name` exists pointing elsewhere, returns ErrTagConflict

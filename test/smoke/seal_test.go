@@ -1,6 +1,8 @@
 package smoke
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,6 +74,86 @@ func TestSeal_pushesToBareOrigin(t *testing.T) {
 	eq(t, "tag in origin points at the release commit", head, git(r, "-C", bare, "rev-list", "-n1", "v1.0.1"))
 	eq(t, "main updated in origin", head, git(r, "-C", bare, "rev-parse", "main"))
 	contains(t, "flake.nix in release commit was bumped", `version = "1.0.1"`, git(r, "-C", bare, "show", "v1.0.1:flake.nix"))
+}
+
+// pushableRepo is a repo one commit past v1.0.0 with a bare origin, plus that origin's path.
+func pushableRepo(t *testing.T, hankoYAML string) (*testrepo.Builder, string) {
+	t.Helper()
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("one").
+		WriteFile(".hanko.yaml", hankoYAML).CommitAll("add hanko config").
+		Tag("v1.0.0").Commit("two")
+	r.Git("remote", "add", "origin", bare)
+	return r, bare
+}
+
+// A push that fails leaves the release commit and tag behind locally; the re-run must publish them, not report success.
+func TestSeal_recoversFromFailedPush(t *testing.T) {
+	t.Parallel()
+	r, bare := pushableRepo(t, "seal:\n  commit-message: \"Release {semver}\"\n")
+	dir := r.Dir()
+	hook := filepath.Join(bare, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho origin says no >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	contains(t, "first seal reports the push failure", "push:", fails(t, dir, "seal"))
+	head := git(r, "rev-parse", "HEAD")
+	eq(t, "release tag exists locally", head, git(r, "rev-list", "-n1", "v1.0.1"))
+	eq(t, "origin did not get the tag", "", git(r, "-C", bare, "tag", "-l"))
+
+	contains(t, "re-run still fails while origin rejects", "push:", fails(t, dir, "seal"))
+
+	plan := ok(t, dir, "seal", "--dry-run")
+	contains(t, "dry-run names the pending push", "not on origin", plan)
+	eq(t, "dry-run pushed nothing", "", git(r, "-C", bare, "tag", "-l"))
+
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "re-run prints the tag", "v1.0.1", ok(t, dir, "seal"))
+	eq(t, "re-run made no new commit", head, git(r, "rev-parse", "HEAD"))
+	eq(t, "tag in origin points at the release commit", head, git(r, "-C", bare, "rev-list", "-n1", "v1.0.1"))
+	eq(t, "main updated in origin", head, git(r, "-C", bare, "rev-parse", "main"))
+
+	res := hanko(t, dir, "seal")
+	if res.code != 0 {
+		t.Errorf("fully pushed re-run: want exit 0, got %d\n%s", res.code, res.combined)
+	}
+	contains(t, "fully pushed re-run is a no-op", "no release needed", res.combined)
+	eq(t, "no further tags", "v1.0.0,v1.0.1", tagList(r))
+}
+
+// With push disabled, a tag at HEAD that origin lacks is none of seal's business.
+func TestSeal_noPushLeavesUnpushedTagAlone(t *testing.T) {
+	t.Parallel()
+	r, bare := pushableRepo(t, noPush)
+	ok(t, r.Dir(), "seal")
+
+	res := hanko(t, r.Dir(), "seal")
+	if res.code != 0 {
+		t.Errorf("want exit 0, got %d\n%s", res.code, res.combined)
+	}
+	contains(t, "re-run is a no-op", "no release needed", res.combined)
+	eq(t, "origin got nothing", "", git(r, "-C", bare, "tag", "-l"))
+	eq(t, "origin has no branch", "", git(r, "-C", bare, "branch", "--list"))
+}
+
+// The tag is behind HEAD and nothing since calls for a release: no push, even though origin lacks the tag.
+func TestSeal_noReleaseNeededDoesNotPushOlderTag(t *testing.T) {
+	t.Parallel()
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("one").
+		WriteFile(".hanko.yaml", "bump-strategy: fixed\nbranches:\n  - name: all\n    regex: .*\n    is-mainline: true\n    increment: none\n    label: \"\"\n").
+		CommitAll("add hanko config").Tag("v1.0.0").Commit("chore: tidy")
+	r.Git("remote", "add", "origin", bare)
+
+	res := hanko(t, r.Dir(), "seal")
+	if res.code != 0 {
+		t.Errorf("want exit 0, got %d\n%s", res.code, res.combined)
+	}
+	contains(t, "names the no-release path", "no release needed", res.combined)
+	eq(t, "origin got nothing", "", git(r, "-C", bare, "tag", "-l"))
 }
 
 // With `increment: none` and no feat:/fix: signal, the computed tag is the one we already have.

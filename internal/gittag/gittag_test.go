@@ -61,3 +61,33 @@ func TestExists_andAtHead(t *testing.T) {
 		t.Errorf("AtHead(v1.0.0) = (%v, %v), want (false, nil) — tag is on parent", ok, err)
 	}
 }
+
+func TestOnRemote(t *testing.T) {
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0").Tag("v1.0.0-rc.1").Tag("x/v2.0.0")
+	r.Git("remote", "add", "origin", bare)
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0", "refs/tags/x/v2.0.0")
+
+	for name, want := range map[string]bool{
+		"v1.0.0":      true,
+		"v1.0.0-rc.1": false,
+		// ls-remote would match refs/tags/x/v2.0.0 on the trailing component.
+		"v2.0.0": false,
+	} {
+		got, err := OnRemote(r.Dir(), "origin", name)
+		if err != nil {
+			t.Fatalf("OnRemote(%q): %v", name, err)
+		}
+		if got != want {
+			t.Errorf("OnRemote(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestOnRemote_unreachableRemoteIsAnError(t *testing.T) {
+	r := testrepo.New(t).Commit("first")
+	r.Git("remote", "add", "origin", r.Dir()+"-does-not-exist")
+	if _, err := OnRemote(r.Dir(), "origin", "v1.0.0"); err == nil {
+		t.Fatal("want an error for an unreachable remote, got nil")
+	}
+}
