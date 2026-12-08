@@ -61,3 +61,85 @@ func TestExists_andAtHead(t *testing.T) {
 		t.Errorf("AtHead(v1.0.0) = (%v, %v), want (false, nil) — tag is on parent", ok, err)
 	}
 }
+
+func TestOnRemote(t *testing.T) {
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0").Tag("v1.0.0-rc.1").Tag("x/v2.0.0")
+	r.Git("remote", "add", "origin", bare)
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0", "refs/tags/x/v2.0.0")
+
+	for name, want := range map[string]bool{
+		"v1.0.0":      true,
+		"v1.0.0-rc.1": false,
+		// ls-remote would match refs/tags/x/v2.0.0 on the trailing component.
+		"v2.0.0": false,
+	} {
+		got, err := OnRemote(r.Dir(), "origin", name)
+		if err != nil {
+			t.Fatalf("OnRemote(%q): %v", name, err)
+		}
+		if got != want {
+			t.Errorf("OnRemote(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestOnRemote_unreachableRemoteIsAnError(t *testing.T) {
+	r := testrepo.New(t).Commit("first")
+	r.Git("remote", "add", "origin", r.Dir()+"-does-not-exist")
+	if _, err := OnRemote(r.Dir(), "origin", "v1.0.0"); err == nil {
+		t.Fatal("want an error for an unreachable remote, got nil")
+	}
+}
+
+// ls-remote on the remote's name would ask the fetch URL, which is not where a push goes.
+func TestOnRemote_checksPushURLNotFetchURL(t *testing.T) {
+	fetchSide, pushSide := testrepo.NewBare(t), testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0")
+	r.Git("remote", "add", "origin", fetchSide)
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0")
+	r.Git("remote", "set-url", "--push", "origin", pushSide)
+
+	got, err := OnRemote(r.Dir(), "origin", "v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Error("OnRemote = true with the tag only on the fetch URL, want false")
+	}
+}
+
+// A push to several pushurls can land on some and not others.
+func TestOnRemote_needsEveryPushURL(t *testing.T) {
+	first, second := testrepo.NewBare(t), testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0")
+	r.Git("remote", "add", "origin", first)
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0")
+	r.Git("remote", "set-url", "--add", "--push", "origin", first)
+	r.Git("remote", "set-url", "--add", "--push", "origin", second)
+
+	got, err := OnRemote(r.Dir(), "origin", "v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Error("OnRemote = true with the tag on one of two push URLs, want false")
+	}
+
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0")
+	if got, err = OnRemote(r.Dir(), "origin", "v1.0.0"); err != nil || !got {
+		t.Errorf("OnRemote = %v, %v once both push URLs have the tag, want true, nil", got, err)
+	}
+}
+
+func TestOnRemote_acceptsPathAsRemote(t *testing.T) {
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0")
+	if got, err := OnRemote(r.Dir(), bare, "v1.0.0"); err != nil || got {
+		t.Errorf("OnRemote = %v, %v before the push, want false, nil", got, err)
+	}
+	r.Git("push", "-q", bare, "refs/tags/v1.0.0")
+	if got, err := OnRemote(r.Dir(), bare, "v1.0.0"); err != nil || !got {
+		t.Errorf("OnRemote = %v, %v after the push, want true, nil", got, err)
+	}
+}

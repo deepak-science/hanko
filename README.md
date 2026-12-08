@@ -77,6 +77,9 @@ It effectively does `hanko stamp -> git commit -> hanko tag --push`.
 5. **Tag.** Annotated tag matching `hanko tag` semantics.
 6. **Push.** `git push --atomic` for commit + tag, to `seal.push-remote:` (default `origin`).
 
+If the push fails, the release commit and tag stay in the local repo.
+Fix the cause and re-run `hanko seal`: it sees the tag at HEAD is missing from the remote and pushes branch + tag, without re-stamping or committing again.
+
 `hanko seal --dry-run` walks the same pipeline without mutating, printing each step.
 
 Anyone who prefers a hand-rolled recipe can still call the primitives directly — seal exists for ergonomics, not as a gatekeeper.

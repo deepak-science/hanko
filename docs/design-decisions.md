@@ -65,6 +65,12 @@ Add to this as you go; revisit collectively rather than litigating each one in i
   Fetch uses a non-forced `refs/tags/*:refs/tags/*` refspec: a local tag that disagrees with the remote's fails the release instead of being moved. Seal re-reads git info after the fetch so the version and tag-exists checks see the new tags.
   Runs on `--dry-run` too, so the plan names the tag a real run would create. Local-only `hanko tag` (no `--push`) and `hanko version` don't touch the network.
 
+- **D-024 — Re-running `seal` after a failed push finishes the push.**
+  A push failure left the release commit and tag local; the re-run computed the same tag, took the "no release needed" exit, and returned 0 with nothing published.
+  Now, when the computed tag is at HEAD and `git ls-remote` shows any of the remote's push URLs doesn't have it (push URLs, not the fetch URL: they can differ, and a multi-`pushurl` push can land on some and not others), seal runs the same `git push --atomic <remote> <branch> <tag>` as a normal run (`--dry-run` only reports it).
+  Only the tag-at-HEAD case: a tag behind HEAD with no release signal since stays a no-op, as does `push-remote: ""` and a remote that already has the tag.
+  A tag made by a local-only `hanko tag` and then sealed takes this path too; pushing it is what `push-remote:` asks for.
+
 - **D-009 — Hardcode main/master as the only mainline branches. No `--default-branch` flag.**
   Org policy: `main` is the canonical name; `master` is kept for legacy.
   Anything else (`develop`, `trunk`, …) is outside hanko's convention and gets feature-branch treatment.

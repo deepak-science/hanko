@@ -51,6 +51,8 @@ var ErrNoCommits = errors.New("repository has no commits")
 // Errors are returned only when git itself is broken or the repo has no
 // commits; "absent but expected" states (no tags, detached HEAD) are
 // surfaced as empty fields or booleans, not errors.
+// The fields a version is computed from (commit count, dirty flag, commit date, commit list) are never defaulted on failure.
+// A zero there is a wrong version, not a missing one.
 func Read(path string, tagMatchGlobs []string) (Info, error) {
 	info := Info{}
 
@@ -99,29 +101,32 @@ func Read(path string, tagMatchGlobs []string) (Info, error) {
 	} else {
 		revRange = "HEAD"
 	}
-	if out, err := run(path, "rev-list", "--count", revRange); err == nil {
-		if n, perr := strconv.Atoi(out); perr == nil {
-			info.CommitsSinceTag = n
-		}
+	out, err := run(path, "rev-list", "--count", revRange)
+	if err != nil {
+		return info, fmt.Errorf("count commits in %s: %w", revRange, err)
+	}
+	if info.CommitsSinceTag, err = strconv.Atoi(out); err != nil {
+		return info, fmt.Errorf("count commits in %s: unexpected rev-list output %q", revRange, out)
 	}
 
-	if out, err := run(path, "status", "--porcelain"); err == nil {
-		info.Dirty = out != ""
+	if out, err = run(path, "status", "--porcelain"); err != nil {
+		return info, fmt.Errorf("read worktree status: %w", err)
 	}
+	info.Dirty = out != ""
 
 	if out, err := run(path, "rev-parse", "--is-shallow-repository"); err == nil {
 		info.Shallow = out == "true"
 	}
 
-	if out, err := run(path, "log", "-1", "--format=%cI", "HEAD"); err == nil {
-		info.CommitDate = out
+	if info.CommitDate, err = run(path, "log", "-1", "--format=%cI", "HEAD"); err != nil {
+		return info, fmt.Errorf("read HEAD commit date: %w", err)
 	}
 
 	// Enumerate commits in <LatestTag>..HEAD so the bump strategy can read
 	// them without re-shelling-out. Cost is one extra git log; negligible for
 	// normal repos.
-	if cs, err := CommitsSince(path, info.LatestTag); err == nil {
-		info.Commits = cs
+	if info.Commits, err = CommitsSince(path, info.LatestTag); err != nil {
+		return info, err
 	}
 
 	// Detect long-running git operations in progress. `git rev-parse
@@ -183,9 +188,8 @@ func CommitsSince(repo, tag string) ([]Commit, error) {
 	format := "--format=" + fieldSep + "%s" + fieldSep + "%b" + recordSep
 	out, err := run(repo, "log", revRange, format)
 	if err != nil {
-		// git log returns non-zero when the range is empty, etc.
-		// Treat as "no commits" rather than failure.
-		return nil, nil
+		// An empty range exits 0, so a failure here is a real one (bad ref, missing objects).
+		return nil, fmt.Errorf("list commits in %s: %w", revRange, err)
 	}
 	var commits []Commit
 	for _, rec := range strings.Split(out, recordSep) {
@@ -210,7 +214,13 @@ func run(dir string, args ...string) (string, error) {
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
-		return "", err
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			if msg := strings.TrimSpace(string(exitErr.Stderr)); msg != "" {
+				return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, msg)
+			}
+		}
+		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }

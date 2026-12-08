@@ -266,6 +266,10 @@ pre-commit command args.
 Failures at any step leave the worktree as-is so the user can inspect.
 No partial commit, no partial push.
 
+A failed push (step 6) leaves the release commit and tag in the local repo.
+Re-running `hanko seal` finishes the job: when the computed tag is already at HEAD but `push-remote:` doesn't have it, seal pushes the branch + tag and skips steps 2–5.
+With `push-remote: ""`, or once the remote has the tag, the re-run is the usual "no release needed" no-op.
+
 ### Why not bake `git-cliff` (or similar) in?
 
 Hanko owns version computation and stamping.
