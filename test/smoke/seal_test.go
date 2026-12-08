@@ -124,6 +124,32 @@ func TestSeal_recoversFromFailedPush(t *testing.T) {
 	eq(t, "no further tags", "v1.0.0,v1.0.1", tagList(r))
 }
 
+// The push goes to two pushurls and only the first accepts it; the re-run must not be satisfied by the one that has the tag.
+func TestSeal_recoversFromPartialMultiDestinationPush(t *testing.T) {
+	t.Parallel()
+	r, first := pushableRepo(t, "seal:\n  commit-message: \"Release {semver}\"\n")
+	second := testrepo.NewBare(t)
+	r.Git("remote", "set-url", "--add", "--push", "origin", first)
+	r.Git("remote", "set-url", "--add", "--push", "origin", second)
+	hook := filepath.Join(second, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	contains(t, "seal reports the push failure", "push:", fails(t, r.Dir(), "seal"))
+	eq(t, "first destination got the tag", "v1.0.1", git(r, "-C", first, "tag", "-l"))
+	eq(t, "second destination did not", "", git(r, "-C", second, "tag", "-l"))
+
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "re-run prints the tag", "v1.0.1", ok(t, r.Dir(), "seal"))
+	head := git(r, "rev-parse", "HEAD")
+	eq(t, "second destination has the tag at the release commit", head, git(r, "-C", second, "rev-list", "-n1", "v1.0.1"))
+	eq(t, "second destination has main", head, git(r, "-C", second, "rev-parse", "main"))
+	contains(t, "then a no-op", "no release needed", hanko(t, r.Dir(), "seal").combined)
+}
+
 // With push disabled, a tag at HEAD that origin lacks is none of seal's business.
 func TestSeal_noPushLeavesUnpushedTagAlone(t *testing.T) {
 	t.Parallel()

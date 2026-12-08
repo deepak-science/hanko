@@ -72,11 +72,38 @@ func FetchTags(repo, remote string) error {
 	return err
 }
 
-// OnRemote reports whether the remote has a tag called `name`.
-// It asks the remote directly: after a failed push the local refs say nothing about what the remote holds.
+// OnRemote reports whether every push destination of the remote has a tag called `name`.
+// It asks the destinations directly: after a failed push the local refs say nothing about what they hold.
+// A remote's push URLs can differ from its fetch URL (pushurl, pushInsteadOf, several pushurls), and a push can reach some and not others, so each one is checked.
 func OnRemote(repo, remote, name string) (bool, error) {
+	for _, dest := range pushDestinations(repo, remote) {
+		has, err := lsRemoteHasTag(repo, dest, name)
+		if err != nil || !has {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// pushDestinations lists the URLs `git push <remote>` sends to.
+// A remote given as a URL or path rather than a configured name is its own single destination.
+func pushDestinations(repo, remote string) []string {
+	cmd := exec.Command("git", "remote", "get-url", "--push", "--all", remote)
+	cmd.Dir = repo
+	out, err := cmd.Output()
+	if err != nil {
+		return []string{remote}
+	}
+	urls := strings.Fields(string(out))
+	if len(urls) == 0 {
+		return []string{remote}
+	}
+	return urls
+}
+
+func lsRemoteHasTag(repo, dest, name string) (bool, error) {
 	ref := "refs/tags/" + name
-	cmd := exec.Command("git", "ls-remote", "--tags", remote, ref)
+	cmd := exec.Command("git", "ls-remote", "--tags", dest, ref)
 	cmd.Dir = repo
 	// stdout only: stderr can carry transport chatter on a successful run.
 	out, err := cmd.Output()
@@ -86,7 +113,7 @@ func OnRemote(repo, remote, name string) (bool, error) {
 		if errors.As(err, &exitErr) {
 			msg = strings.TrimSpace(string(exitErr.Stderr))
 		}
-		return false, fmt.Errorf("git ls-remote --tags %s %s: %w (%s)", remote, ref, err, msg)
+		return false, fmt.Errorf("git ls-remote --tags %s %s: %w (%s)", dest, ref, err, msg)
 	}
 	// ls-remote patterns match on trailing path components, so compare the ref name exactly.
 	for line := range strings.SplitSeq(string(out), "\n") {

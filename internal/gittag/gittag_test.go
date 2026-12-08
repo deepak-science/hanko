@@ -91,3 +91,55 @@ func TestOnRemote_unreachableRemoteIsAnError(t *testing.T) {
 		t.Fatal("want an error for an unreachable remote, got nil")
 	}
 }
+
+// ls-remote on the remote's name would ask the fetch URL, which is not where a push goes.
+func TestOnRemote_checksPushURLNotFetchURL(t *testing.T) {
+	fetchSide, pushSide := testrepo.NewBare(t), testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0")
+	r.Git("remote", "add", "origin", fetchSide)
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0")
+	r.Git("remote", "set-url", "--push", "origin", pushSide)
+
+	got, err := OnRemote(r.Dir(), "origin", "v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Error("OnRemote = true with the tag only on the fetch URL, want false")
+	}
+}
+
+// A push to several pushurls can land on some and not others.
+func TestOnRemote_needsEveryPushURL(t *testing.T) {
+	first, second := testrepo.NewBare(t), testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0")
+	r.Git("remote", "add", "origin", first)
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0")
+	r.Git("remote", "set-url", "--add", "--push", "origin", first)
+	r.Git("remote", "set-url", "--add", "--push", "origin", second)
+
+	got, err := OnRemote(r.Dir(), "origin", "v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Error("OnRemote = true with the tag on one of two push URLs, want false")
+	}
+
+	r.Git("push", "-q", "origin", "refs/tags/v1.0.0")
+	if got, err = OnRemote(r.Dir(), "origin", "v1.0.0"); err != nil || !got {
+		t.Errorf("OnRemote = %v, %v once both push URLs have the tag, want true, nil", got, err)
+	}
+}
+
+func TestOnRemote_acceptsPathAsRemote(t *testing.T) {
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("first").Tag("v1.0.0")
+	if got, err := OnRemote(r.Dir(), bare, "v1.0.0"); err != nil || got {
+		t.Errorf("OnRemote = %v, %v before the push, want false, nil", got, err)
+	}
+	r.Git("push", "-q", bare, "refs/tags/v1.0.0")
+	if got, err := OnRemote(r.Dir(), bare, "v1.0.0"); err != nil || !got {
+		t.Errorf("OnRemote = %v, %v after the push, want true, nil", got, err)
+	}
+}

@@ -67,7 +67,7 @@ Add to this as you go; revisit collectively rather than litigating each one in i
 
 - **D-024 — Re-running `seal` after a failed push finishes the push.**
   A push failure left the release commit and tag local; the re-run computed the same tag, took the "no release needed" exit, and returned 0 with nothing published.
-  Now, when the computed tag is at HEAD and `git ls-remote` shows the push remote doesn't have it, seal runs the same `git push --atomic <remote> <branch> <tag>` as a normal run (`--dry-run` only reports it).
+  Now, when the computed tag is at HEAD and `git ls-remote` shows any of the remote's push URLs doesn't have it (push URLs, not the fetch URL: they can differ, and a multi-`pushurl` push can land on some and not others), seal runs the same `git push --atomic <remote> <branch> <tag>` as a normal run (`--dry-run` only reports it).
   Only the tag-at-HEAD case: a tag behind HEAD with no release signal since stays a no-op, as does `push-remote: ""` and a remote that already has the tag.
   A tag made by a local-only `hanko tag` and then sealed takes this path too; pushing it is what `push-remote:` asks for.
 
