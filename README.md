@@ -78,7 +78,8 @@ It effectively does `hanko stamp -> git commit -> hanko tag --push`.
 6. **Push.** `git push --atomic` for commit + tag, to `seal.push-remote:` (default `origin`).
 
 If the push fails, the release commit and tag stay in the local repo.
-Fix the cause and re-run `hanko seal`: it sees the tag at HEAD is missing from the remote and pushes branch + tag, without re-stamping or committing again.
+Fix the cause and re-run `hanko seal`: it sees the latest release tag is missing from the remote and pushes branch + tag, without re-stamping or committing again.
+This holds after further commits too: seal never reports "no release needed" while that tag is unpublished, and a new release's push carries it along.
 
 `hanko seal --dry-run` walks the same pipeline without mutating, printing each step.
 
@@ -89,7 +90,7 @@ Anyone who prefers a hand-rolled recipe can still call the primitives directly �
 | Command                              | Purpose                                                                |
 | ------------------------------------ | ---------------------------------------------------------------------- |
 | `hanko version`                      | Compute the current version. `--format <semver\|full\|json\|env\|gha>`. `--bump <patch\|minor\|major\|none>` short-circuits the bump strategy for one invocation. |
-| `hanko tag [--push]`                 | Create (and optionally push) an annotated git tag for that version     |
+| `hanko tag [--push]`                 | Create (and optionally push) an annotated git tag for that version. Re-running `--push` on an already-tagged HEAD pushes the tag if the remote lacks it. |
 | `hanko seal [--dry-run]`             | Run the release rite: stamp targets → run hooks → commit → tag → push  |
 | `hanko stamp [format]`               | Apply declared `stamp-targets:`. With `[format]`, only targets whose `format:` matches (`hanko stamp helm`, `hanko stamp nix`, …). |
 | `hanko version go-ldflags`           | Emit `-X main.version=… -X main.commit=… -X main.date=…` for `go build` |

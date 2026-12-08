@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 
@@ -51,15 +52,18 @@ var tagCmd = &cobra.Command{
 			if err != nil {
 				return fmt.Errorf("check tag at head: %w", err)
 			}
+			var shapeErr error
+			if !initialRE.MatchString(tagInitial) {
+				shapeErr = fmt.Errorf("--initial %q is not a semver-shaped tag (want v?MAJOR.MINOR.PATCH[-pre][+meta])", tagInitial)
+			}
 			if atHead {
-				fmt.Println(tagInitial)
-				return nil
+				return finishTagAtHead(tagInitial, shapeErr)
 			}
 			if info.LatestTag != "" {
 				return fmt.Errorf("--initial only valid when no semver-shaped tag exists (found %q)", info.LatestTag)
 			}
-			if !initialRE.MatchString(tagInitial) {
-				return fmt.Errorf("--initial %q is not a semver-shaped tag (want v?MAJOR.MINOR.PATCH[-pre][+meta])", tagInitial)
+			if shapeErr != nil {
+				return shapeErr
 			}
 			name = tagInitial
 		} else {
@@ -83,8 +87,7 @@ var tagCmd = &cobra.Command{
 				return fmt.Errorf("check tag at head: %w", err)
 			}
 			if atHead {
-				fmt.Println(name)
-				return nil
+				return finishTagAtHead(name, nil)
 			}
 
 			// D-011: hanko tag never creates pre-release tags via computation.
@@ -139,6 +142,34 @@ var tagCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// finishTagAtHead handles a tag that already sits at HEAD: nothing to create, but with --push it may never have reached the remote.
+// That happens when an earlier `tag --push` failed at the push, or the tag was made without --push.
+// A non-nil invalid says hanko would not have created this tag itself (an unrelated marker tag named by --initial), so it is echoed as before but never pushed.
+func finishTagAtHead(name string, invalid error) error {
+	if tagPush {
+		onRemote, err := gittag.OnRemote(repoPath, tagRemote, name)
+		if err != nil {
+			return fmt.Errorf("check tag on %s: %w", tagRemote, err)
+		}
+		if !onRemote {
+			if invalid != nil {
+				return invalid
+			}
+			if tagDryRun {
+				fmt.Printf("tag %s is already at HEAD but not on %s\n", name, tagRemote)
+				fmt.Printf("would push %s to %s\n", name, tagRemote)
+				return nil
+			}
+			fmt.Fprintf(os.Stderr, "tag %s is already at HEAD but not on %s; pushing\n", name, tagRemote)
+			if err := gittag.Push(repoPath, tagRemote, name); err != nil {
+				return fmt.Errorf("push tag: %w", err)
+			}
+		}
+	}
+	fmt.Println(name)
+	return nil
 }
 
 func init() {

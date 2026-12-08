@@ -444,6 +444,25 @@ assert_contains "bare remote has v1.0.1" "v1.0.1" "$got"
 got=$("$HANKO" --repo "$repo" tag --push)
 assert_eq "rerun --push is idempotent" "v1.0.1" "$got"
 
+# A tag that is at HEAD but never reached the remote (failed push, or made without --push) is pushed by the rerun.
+late=$(mkrepo)
+late_bare=$(mktemp -d)/origin.git
+git init -q --bare "$late_bare"
+git -C "$late" remote add origin "$late_bare"
+commit "$late" c1
+annotated_tag "$late" v1.0.0
+commit "$late" c2
+git -C "$late" push -q origin main v1.0.0
+got=$("$HANKO" --repo "$late" tag)
+assert_eq "plain hanko tag creates v1.0.1 locally" "v1.0.1" "$got"
+assert_eq "remote does not have v1.0.1 yet" "" "$(git -C "$late_bare" tag -l v1.0.1)"
+got=$("$HANKO" --repo "$late" tag --push --dry-run)
+assert_contains "tag --push --dry-run reports the pending push" "would push v1.0.1 to origin" "$got"
+assert_eq "dry-run pushed nothing" "" "$(git -C "$late_bare" tag -l v1.0.1)"
+got=$("$HANKO" --repo "$late" tag --push 2>/dev/null)
+assert_eq "tag --push on an already-tagged HEAD prints the tag" "v1.0.1" "$got"
+assert_eq "remote now has v1.0.1 at HEAD" "$(git -C "$late" rev-parse HEAD)" "$(git -C "$late_bare" rev-list -n1 v1.0.1)"
+
 # ── S11 — Releasing from a clone that's missing the remote's tags ──────────
 # A tagless CI checkout (or a stale clone) would compute an already-released version; tag --push and seal fetch tags first.
 
@@ -483,6 +502,56 @@ set -e
 assert_exit "tag --push refuses when a local tag conflicts with the remote's" 1 "$code"
 assert_contains "error names the fetch" "fetch tags from origin" "$got"
 assert_eq "local tag left in place" "$(git -C "$diverged" rev-parse HEAD)" "$(git -C "$diverged" rev-list -n1 v1.0.1)"
+
+# ── S12 — seal: a release whose push failed is still published later ───────
+# D-024/D-025: the push fails, work continues, and a later seal must not leave the release tag stranded locally.
+
+section "S12 — seal publishes a release tag stranded by a failed push"
+repo=$(mkrepo)
+bare=$(mktemp -d)/origin.git
+git init -q --bare "$bare"
+git -C "$repo" remote add origin "$bare"
+# Only feat:/fix: commits release here, so a chore: commit after the release computes the same tag.
+cat >"$repo/.hanko.yaml" <<'YAML'
+branches:
+  - name: all
+    regex: .*
+    is-mainline: true
+    increment: none
+    label: ""
+YAML
+git -C "$repo" add .hanko.yaml
+commit "$repo" "c1"
+annotated_tag "$repo" v1.0.0
+git -C "$repo" push -q origin main v1.0.0
+commit "$repo" "fix: a bug"
+
+printf '#!/bin/sh\necho origin says no >&2\nexit 1\n' >"$bare/hooks/pre-receive"
+chmod +x "$bare/hooks/pre-receive"
+set +e
+got=$("$HANKO" --repo "$repo" seal 2>&1)
+code=$?
+set -e
+assert_exit "seal fails when origin rejects the push" 1 "$code"
+assert_eq "v1.0.1 exists locally" "v1.0.1" "$(git -C "$repo" tag -l v1.0.1)"
+assert_eq "origin does not have v1.0.1" "" "$(git -C "$bare" tag -l v1.0.1)"
+
+commit "$repo" "chore: tidy"
+set +e
+got=$("$HANKO" --repo "$repo" seal 2>&1)
+code=$?
+set -e
+assert_exit "seal still fails, not 'no release needed', while v1.0.1 is unpublished" 1 "$code"
+got=$("$HANKO" --repo "$repo" seal --dry-run)
+assert_contains "dry-run names the unpublished tag" "latest release tag v1.0.1 is not on origin" "$got"
+
+rm "$bare/hooks/pre-receive"
+got=$("$HANKO" --repo "$repo" seal 2>/dev/null)
+assert_eq "seal publishes v1.0.1 once origin accepts" "v1.0.1" "$got"
+assert_eq "origin has v1.0.1 at the release commit" "$(git -C "$repo" rev-list -n1 v1.0.1)" "$(git -C "$bare" rev-list -n1 v1.0.1)"
+assert_eq "origin's main is at HEAD" "$(git -C "$repo" rev-parse HEAD)" "$(git -C "$bare" rev-parse main)"
+got=$("$HANKO" --repo "$repo" seal)
+assert_contains "then seal is a no-op" "no release needed" "$got"
 
 # ── summary ────────────────────────────────────────────────────────────────
 
