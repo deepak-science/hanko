@@ -68,8 +68,20 @@ Add to this as you go; revisit collectively rather than litigating each one in i
 - **D-024 — Re-running `seal` after a failed push finishes the push.**
   A push failure left the release commit and tag local; the re-run computed the same tag, took the "no release needed" exit, and returned 0 with nothing published.
   Now, when the computed tag is at HEAD and `git ls-remote` shows any of the remote's push URLs doesn't have it (push URLs, not the fetch URL: they can differ, and a multi-`pushurl` push can land on some and not others), seal runs the same `git push --atomic <remote> <branch> <tag>` as a normal run (`--dry-run` only reports it).
-  Only the tag-at-HEAD case: a tag behind HEAD with no release signal since stays a no-op, as does `push-remote: ""` and a remote that already has the tag.
+  `push-remote: ""` and a remote that already has the tag stay a no-op.
+  Originally only the tag-at-HEAD case; D-025 extends it to a tag behind HEAD.
   A tag made by a local-only `hanko tag` and then sealed takes this path too; pushing it is what `push-remote:` asks for.
+
+- **D-025 — `seal` publishes the latest release tag whenever the push remote lacks it, not only when it sits at HEAD.**
+  D-024 left a gap: after a failed push, one more commit moves HEAD off the tag.
+  If that commit calls for no release, seal said "no release needed" and exited 0; if it does, seal pushed the new tag and the previous release stayed local for good (`git push` carries the commits, never the tag).
+  Now seal asks every push URL of `push-remote:` for the latest reachable release tag (the base the version is computed from) on every run.
+  If any lacks it: on the no-release path seal runs `git push --atomic <remote> <branch> <tag>` instead of reporting "no release needed"; on the release path the tag joins the new release's atomic push.
+  `--dry-run` reports either, and a rejected push is a non-zero exit, so an unpublished release is never a silent success.
+  **Push rather than refuse**: the tag is reachable from the branch seal pushes anyway, D-023's fetch has already ruled out a conflicting remote tag of that name, and a refusal would only tell the user to type the push seal can do.
+  That includes a base tag that was never pushed on purpose (local `hanko tag`, a remote added later): `push-remote:` means releases live there, and a version computed from a tag the remote can't see is the inconsistency worth fixing.
+  Costs one `git ls-remote` per push URL per run.
+  **Not covered**: only the latest reachable tag is checked, so an unpublished tag older than that stays local; `push-remote: ""` checks nothing.
 
 - **D-009 — Hardcode main/master as the only mainline branches. No `--default-branch` flag.**
   Org policy: `main` is the canonical name; `master` is kept for legacy.

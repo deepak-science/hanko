@@ -132,6 +132,18 @@ Resolve version, stamp repo, commit changes and atomically tag-and-push.
 			tagName = prefix + v.SemVer
 		}
 
+		// D-025: the tag this release is computed from must not stay local-only.
+		// That is what a failed seal push leaves behind, and nothing else would ever publish it.
+		remote := pushRemote(cfg)
+		basePending := false
+		if remote != "" && info.LatestTag != "" {
+			onRemote, err := gittag.OnRemote(repoPath, remote, info.LatestTag)
+			if err != nil {
+				return fmt.Errorf("check tag on %s: %w", remote, err)
+			}
+			basePending = !onRemote
+		}
+
 		// No-release-needed: the bump strategy decided the next tag should
 		// have the same name as the latest existing one. Could be:
 		//   - re-running seal on a tagged commit (tag is at HEAD already)
@@ -139,27 +151,25 @@ Resolve version, stamp repo, commit changes and atomically tag-and-push.
 		//   - a branch with `increment: none` and no other signal
 		// All three are "your worktree is up to date; nothing to release."
 		if info.LatestTag != "" && tagName == info.LatestTag {
-			// A seal whose push failed leaves the release commit and tag behind locally, and lands here on the re-run.
+			// A seal whose push failed leaves the release commit and tag behind locally, and lands here on the re-run, with or without commits since.
 			// Finish the push rather than reporting success for a release the remote never received.
-			if remote := pushRemote(cfg); remote != "" {
-				unpushed, err := sealedButUnpushed(remote, tagName)
-				if err != nil {
-					return err
+			if basePending {
+				where := "latest release tag " + tagName + " is"
+				if info.CommitsSinceTag == 0 {
+					where = "tag " + tagName + " is already at HEAD but"
 				}
-				if unpushed {
-					if sealDryRun {
-						fmt.Printf("seal plan:\n")
-						fmt.Printf("  tag %s is already at HEAD but not on %s\n", tagName, remote)
-						fmt.Printf("  push to:        %s (%s + %s)\n", remote, info.Branch, tagName)
-						return nil
-					}
-					fmt.Fprintf(os.Stderr, "tag %s is already at HEAD but not on %s; pushing\n", tagName, remote)
-					if err := pushRelease(remote, info.Branch, tagName); err != nil {
-						return err
-					}
-					fmt.Println(tagName)
+				if sealDryRun {
+					fmt.Printf("seal plan:\n")
+					fmt.Printf("  %s not on %s\n", where, remote)
+					fmt.Printf("  push to:        %s (%s + %s)\n", remote, info.Branch, tagName)
 					return nil
 				}
+				fmt.Fprintf(os.Stderr, "%s not on %s; pushing\n", where, remote)
+				if err := pushRelease(remote, info.Branch, tagName); err != nil {
+					return err
+				}
+				fmt.Println(tagName)
+				return nil
 			}
 			fmt.Printf("no release needed: computed tag %s matches the latest existing tag\n", tagName)
 			if d := v.Decision; d.Strategy == "conventional-commits" && len(d.Commits) > 0 && d.StrongestSignal == "none" {
@@ -191,8 +201,11 @@ Resolve version, stamp repo, commit changes and atomically tag-and-push.
 			for _, h := range cfg.Seal.PreCommit {
 				fmt.Printf("    - %s\n", v.Expand(h))
 			}
-			if remote := pushRemote(cfg); remote != "" {
+			if remote != "" {
 				fmt.Printf("  push to:        %s\n", remote)
+				if basePending {
+					fmt.Printf("  also push:      %s (latest release tag, not on %s)\n", info.LatestTag, remote)
+				}
 			} else {
 				fmt.Printf("  push:           (disabled)\n")
 			}
@@ -246,7 +259,11 @@ Resolve version, stamp repo, commit changes and atomically tag-and-push.
 		}
 		fmt.Println(tagName)
 
-		if remote := pushRemote(cfg); remote != "" {
+		if remote != "" {
+			if basePending {
+				fmt.Fprintf(os.Stderr, "latest release tag %s is not on %s; pushing it with %s\n", info.LatestTag, remote, tagName)
+				return pushRelease(remote, info.Branch, info.LatestTag, tagName)
+			}
 			return pushRelease(remote, info.Branch, tagName)
 		}
 		return nil
@@ -267,29 +284,16 @@ func pushRemote(cfg *config.Config) string {
 	return *cfg.Seal.PushRemote
 }
 
-// pushRelease pushes the release commit and its tag together, so the remote never holds one without the other.
-func pushRelease(remote, branch, tagName string) error {
-	if err := runGit(repoPath, "push", "--atomic", remote, branch, "refs/tags/"+tagName); err != nil {
+// pushRelease pushes the release commit and its tag(s) together, so the remote never holds one without the other.
+func pushRelease(remote, branch string, tagNames ...string) error {
+	args := []string{"push", "--atomic", remote, branch}
+	for _, t := range tagNames {
+		args = append(args, "refs/tags/"+t)
+	}
+	if err := runGit(repoPath, args...); err != nil {
 		return fmt.Errorf("push: %w", err)
 	}
 	return nil
-}
-
-// sealedButUnpushed reports whether tagName sits at HEAD locally while the remote has no such tag.
-// A tag behind HEAD (commits since, none of them a release signal) is the ordinary nothing-to-release case and is left alone.
-func sealedButUnpushed(remote, tagName string) (bool, error) {
-	atHead, err := gittag.AtHead(repoPath, tagName)
-	if err != nil {
-		return false, fmt.Errorf("check tag at head: %w", err)
-	}
-	if !atHead {
-		return false, nil
-	}
-	onRemote, err := gittag.OnRemote(repoPath, remote, tagName)
-	if err != nil {
-		return false, fmt.Errorf("check tag on %s: %w", remote, err)
-	}
-	return !onRemote, nil
 }
 
 func runGit(repo string, args ...string) error {

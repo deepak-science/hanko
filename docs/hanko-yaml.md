@@ -268,7 +268,10 @@ No partial commit, no partial push.
 
 A failed push (step 6) leaves the release commit and tag in the local repo.
 Re-running `hanko seal` finishes the job: when the computed tag is already at HEAD but `push-remote:` doesn't have it, seal pushes the branch + tag and skips steps 2–5.
-With `push-remote: ""`, or once the remote has the tag, the re-run is the usual "no release needed" no-op.
+The same goes once more commits have landed on top (D-025).
+Every run checks that `push-remote:` has the latest release tag; if it doesn't, a run with nothing new to release pushes the branch + that tag instead of reporting "no release needed", and a run that cuts a new release pushes that tag along with the new one.
+`--dry-run` shows the pending push.
+With `push-remote: ""`, or once the remote has the tag, a run with nothing to release is the usual "no release needed" no-op.
 
 ### Why not bake `git-cliff` (or similar) in?
 
