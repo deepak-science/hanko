@@ -51,8 +51,9 @@ var ErrNoCommits = errors.New("repository has no commits")
 // Errors are returned only when git itself is broken or the repo has no
 // commits; "absent but expected" states (no tags, detached HEAD) are
 // surfaced as empty fields or booleans, not errors.
-// The fields a version is computed from (commit count, dirty flag, commit date, commit list) are never defaulted on failure.
-// A zero there is a wrong version, not a missing one.
+// HEAD on an unborn branch (fresh repo, `checkout --orphan`) has no commit to describe and is ErrNoCommits.
+// No field is defaulted when its git call fails.
+// A defaulted commit count or dirty flag is a wrong version, and a defaulted Shallow or InProgress skips a refusal.
 func Read(path string, tagMatchGlobs []string) (Info, error) {
 	info := Info{}
 
@@ -67,18 +68,21 @@ func Read(path string, tagMatchGlobs []string) (Info, error) {
 	}
 	info.Sha = sha
 
-	if out, err := run(path, "rev-parse", "--short", "HEAD"); err == nil {
-		info.ShortSha = out
+	if info.ShortSha, err = run(path, "rev-parse", "--short", "HEAD"); err != nil {
+		return info, fmt.Errorf("resolve short sha: %w", err)
 	}
 
-	// Branch resolution: --abbrev-ref returns "HEAD" when detached. Treat
-	// that as Detached + empty Branch; let the version engine fall back.
-	if out, err := run(path, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-		if out == "HEAD" {
-			info.Detached = true
-		} else {
-			info.Branch = out
-		}
+	// Branch resolution: --abbrev-ref exits 0 and prints "HEAD" when detached.
+	// Treat that as Detached + empty Branch; let the version engine fall back.
+	// An unborn branch (the one state where it fails by design) already returned ErrNoCommits above, so a failure here is a real one.
+	branch, err := run(path, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return info, fmt.Errorf("resolve branch: %w", err)
+	}
+	if branch == "HEAD" {
+		info.Detached = true
+	} else {
+		info.Branch = branch
 	}
 
 	// Latest reachable tag matching a semver shape.
@@ -114,8 +118,17 @@ func Read(path string, tagMatchGlobs []string) (Info, error) {
 	}
 	info.Dirty = out != ""
 
-	if out, err := run(path, "rev-parse", "--is-shallow-repository"); err == nil {
-		info.Shallow = out == "true"
+	// Shallow defaulting to false would wave a miscounting clone past the D-004 refusal.
+	// A git too old to know the flag echoes it back and exits 0, so anything but true/false is an error too.
+	if out, err = run(path, "rev-parse", "--is-shallow-repository"); err != nil {
+		return info, fmt.Errorf("check for shallow repository: %w", err)
+	}
+	switch out {
+	case "true":
+		info.Shallow = true
+	case "false":
+	default:
+		return info, fmt.Errorf("check for shallow repository: unexpected rev-parse output %q", out)
 	}
 
 	if info.CommitDate, err = run(path, "log", "-1", "--format=%cI", "HEAD"); err != nil {
@@ -132,12 +145,15 @@ func Read(path string, tagMatchGlobs []string) (Info, error) {
 	// Detect long-running git operations in progress. `git rev-parse
 	// --git-dir` returns the correct path for both regular checkouts and
 	// linked worktrees.
-	if gd, err := run(path, "rev-parse", "--git-dir"); err == nil {
-		if !filepath.IsAbs(gd) {
-			gd = filepath.Join(path, gd)
-		}
-		info.InProgress = detectInProgress(gd)
+	// Without the git dir an in-progress merge or rebase would go unnoticed (D-017).
+	gd, err := run(path, "rev-parse", "--git-dir")
+	if err != nil {
+		return info, fmt.Errorf("locate git dir: %w", err)
 	}
+	if !filepath.IsAbs(gd) {
+		gd = filepath.Join(path, gd)
+	}
+	info.InProgress = detectInProgress(gd)
 
 	return info, nil
 }

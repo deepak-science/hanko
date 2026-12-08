@@ -3,6 +3,7 @@ package smoke
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -119,4 +120,38 @@ func TestVersion_conventionalCommits(t *testing.T) {
 	eq(t, "feat → minor", "1.1.0", ok(t, dir, "version"))
 	r.Commit("feat!: redo api")
 	eq(t, "feat! → major", "2.0.0", ok(t, dir, "version"))
+}
+
+// An unborn branch has no commit to version, whether or not the repo has commits elsewhere.
+func TestVersion_unbornBranch(t *testing.T) {
+	t.Parallel()
+	contains(t, "empty repo", "repository has no commits", fails(t, testrepo.New(t).Dir(), "version"))
+
+	r := testrepo.New(t).Commit("one").Tag("v1.0.0")
+	r.Git("checkout", "-q", "--orphan", "fresh")
+	contains(t, "orphan branch", "repository has no commits", fails(t, r.Dir(), "version"))
+}
+
+// A git that can't answer the shallow question must stop the run: assuming "not shallow" would skip the D-004 refusal.
+func TestVersion_gitFailureIsNotDefaulted(t *testing.T) {
+	t.Parallel()
+	r := testrepo.New(t).Commit("one").Tag("v1.0.0").Commit("two")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shimDir := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in *--is-shallow-repository*) echo 'fatal: shim says no' >&2; exit 128 ;; esac\nexec \"" + realGit + "\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(shimDir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	c := exec.Command(hankoBin, "--repo", r.Dir(), "version")
+	c.Env = append(os.Environ(), "PATH="+shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := c.CombinedOutput()
+	if err == nil {
+		t.Fatalf("want a failure, got exit 0\n%s", out)
+	}
+	contains(t, "names the failing step", "check for shallow repository", string(out))
+	contains(t, "carries git's stderr", "fatal: shim says no", string(out))
 }
