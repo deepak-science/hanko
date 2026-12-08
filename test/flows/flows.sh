@@ -444,6 +444,25 @@ assert_contains "bare remote has v1.0.1" "v1.0.1" "$got"
 got=$("$HANKO" --repo "$repo" tag --push)
 assert_eq "rerun --push is idempotent" "v1.0.1" "$got"
 
+# A tag that is at HEAD but never reached the remote (failed push, or made without --push) is pushed by the rerun.
+late=$(mkrepo)
+late_bare=$(mktemp -d)/origin.git
+git init -q --bare "$late_bare"
+git -C "$late" remote add origin "$late_bare"
+commit "$late" c1
+annotated_tag "$late" v1.0.0
+commit "$late" c2
+git -C "$late" push -q origin main v1.0.0
+got=$("$HANKO" --repo "$late" tag)
+assert_eq "plain hanko tag creates v1.0.1 locally" "v1.0.1" "$got"
+assert_eq "remote does not have v1.0.1 yet" "" "$(git -C "$late_bare" tag -l v1.0.1)"
+got=$("$HANKO" --repo "$late" tag --push --dry-run)
+assert_contains "tag --push --dry-run reports the pending push" "would push v1.0.1 to origin" "$got"
+assert_eq "dry-run pushed nothing" "" "$(git -C "$late_bare" tag -l v1.0.1)"
+got=$("$HANKO" --repo "$late" tag --push 2>/dev/null)
+assert_eq "tag --push on an already-tagged HEAD prints the tag" "v1.0.1" "$got"
+assert_eq "remote now has v1.0.1 at HEAD" "$(git -C "$late" rev-parse HEAD)" "$(git -C "$late_bare" rev-list -n1 v1.0.1)"
+
 # ── S11 — Releasing from a clone that's missing the remote's tags ──────────
 # A tagless CI checkout (or a stale clone) would compute an already-released version; tag --push and seal fetch tags first.
 

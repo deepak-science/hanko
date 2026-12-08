@@ -174,6 +174,10 @@ Add to this as you go; revisit collectively rather than litigating each one in i
   If the requested tag is already on HEAD, `hanko tag` exits 0 even with a dirty worktree.
   Rationale: the desired side effect already exists; refusing serves no one.
   Surfaced by the smoke tests (then `test/smoke/smoke.sh`) early — left in deliberately.
+- **`--push` on a tag already at HEAD still pushes it if the remote lacks it.**
+  "Already at HEAD" means there is nothing to create, not that there is nothing to push: an earlier `tag --push` whose push failed, or a plain `hanko tag`, leaves the tag local.
+  The re-run asks every push URL of `--remote` (same check as D-024) and pushes the tag when any lacks it; `--dry-run` only reports it.
+  Without `--push`, or once the remote has the tag, the re-run just echoes the tag as before.
 - **`--push` pushes only the computed tag**, not all tags.
   cicd's `tag.yml` uses `git push --tags` (push everything) for simplicity.
   Hanko's scoped push is strictly safer; flag this as a behaviour diff when migrating that workflow.

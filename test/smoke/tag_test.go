@@ -1,6 +1,8 @@
 package smoke
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/dmallubhotla/hanko/internal/testrepo"
@@ -90,4 +92,81 @@ func TestTag_refusesConflictingTag(t *testing.T) {
 	r.Git("checkout", "-q", "main")
 	r.Commit("two")
 	contains(t, "error mentions conflict", "does not point at HEAD", fails(t, r.Dir(), "tag"))
+}
+
+// rejectPushes makes the bare repo refuse every push until the returned func is called.
+func rejectPushes(t *testing.T, bare string) (allow func()) {
+	t.Helper()
+	hook := filepath.Join(bare, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho origin says no >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := os.Remove(hook); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A failed push leaves the tag at HEAD locally; the re-run must push it rather than stop at "already tagged".
+func TestTag_pushRecoversFromFailedPush(t *testing.T) {
+	t.Parallel()
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("one").Tag("v1.0.0").Commit("two")
+	r.Git("remote", "add", "origin", bare)
+	dir := r.Dir()
+	allow := rejectPushes(t, bare)
+
+	contains(t, "first run reports the push failure", "push tag", fails(t, dir, "tag", "--push"))
+	head := git(r, "rev-parse", "HEAD")
+	eq(t, "tag exists locally", head, git(r, "rev-list", "-n1", "v1.0.1"))
+	contains(t, "re-run still fails while origin rejects", "push tag", fails(t, dir, "tag", "--push"))
+
+	plan := ok(t, dir, "tag", "--push", "--dry-run")
+	contains(t, "dry-run names the pending push", "would push v1.0.1 to origin", plan)
+	eq(t, "dry-run pushed nothing", "", git(r, "-C", bare, "tag", "-l"))
+
+	eq(t, "without --push the re-run only echoes the tag", "v1.0.1", ok(t, dir, "tag"))
+	eq(t, "without --push nothing is pushed", "", git(r, "-C", bare, "tag", "-l"))
+
+	allow()
+	eq(t, "re-run prints the tag", "v1.0.1", ok(t, dir, "tag", "--push"))
+	eq(t, "origin has the tag at HEAD", head, git(r, "-C", bare, "rev-list", "-n1", "v1.0.1"))
+	eq(t, "only the computed tag was pushed", "v1.0.1", git(r, "-C", bare, "tag", "-l"))
+
+	res := hanko(t, dir, "tag", "--push")
+	if res.code != 0 {
+		t.Errorf("fully pushed re-run: want exit 0, got %d\n%s", res.code, res.combined)
+	}
+	eq(t, "fully pushed re-run only echoes the tag", "v1.0.1", trim(res.combined))
+}
+
+// Same recovery on the --initial path, which has its own already-at-HEAD exit.
+func TestTag_initialPushRecoversFromFailedPush(t *testing.T) {
+	t.Parallel()
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("one")
+	r.Git("remote", "add", "origin", bare)
+	dir := r.Dir()
+	allow := rejectPushes(t, bare)
+
+	contains(t, "first run reports the push failure", "push tag", fails(t, dir, "tag", "--initial", "v0.1.0", "--push"))
+	allow()
+	eq(t, "re-run prints the tag", "v0.1.0", ok(t, dir, "tag", "--initial", "v0.1.0", "--push"))
+	eq(t, "origin has the tag at HEAD", git(r, "rev-parse", "HEAD"), git(r, "-C", bare, "rev-list", "-n1", "v0.1.0"))
+}
+
+// A tag made without --push is pushed by a later --push run on the same HEAD.
+func TestTag_pushPublishesLocalOnlyTagAtHead(t *testing.T) {
+	t.Parallel()
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("one").Tag("v1.0.0").Commit("two")
+	r.Git("remote", "add", "origin", bare)
+
+	ok(t, r.Dir(), "tag")
+	eq(t, "plain tag pushes nothing", "", git(r, "-C", bare, "tag", "-l"))
+	res := hanko(t, r.Dir(), "tag", "--push")
+	contains(t, "says why it pushes", "already at HEAD but not on origin; pushing", res.combined)
+	eq(t, "origin has the tag", "v1.0.1", git(r, "-C", bare, "tag", "-l"))
 }
