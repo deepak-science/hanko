@@ -170,3 +170,16 @@ func TestTag_pushPublishesLocalOnlyTagAtHead(t *testing.T) {
 	contains(t, "says why it pushes", "already at HEAD but not on origin; pushing", res.combined)
 	eq(t, "origin has the tag", "v1.0.1", git(r, "-C", bare, "tag", "-l"))
 }
+
+// --initial's shape check sits after the already-at-HEAD exit, so push recovery must not publish a marker tag it would have refused to create.
+func TestTag_initialPushRefusesNonSemverTagAtHead(t *testing.T) {
+	t.Parallel()
+	bare := testrepo.NewBare(t)
+	r := testrepo.New(t).Commit("one").Tag("banana")
+	r.Git("remote", "add", "origin", bare)
+
+	eq(t, "without --push the marker tag is echoed as before", "banana", ok(t, r.Dir(), "tag", "--initial", "banana"))
+	contains(t, "dry-run refuses too", "not a semver-shaped tag", fails(t, r.Dir(), "tag", "--initial", "banana", "--push", "--dry-run"))
+	contains(t, "error mentions shape", "not a semver-shaped tag", fails(t, r.Dir(), "tag", "--initial", "banana", "--push"))
+	eq(t, "origin got nothing", "", git(r, "-C", bare, "tag", "-l"))
+}
