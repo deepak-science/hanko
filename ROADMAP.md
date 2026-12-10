@@ -161,7 +161,7 @@ _Local: all three M3a–c subcommands work end-to-end against fixtures, smoke te
 
 - [x] `hanko version --format gha` writes `full=...` etc. to `$GITHUB_OUTPUT`.
   (Pulled forward to M1.)
-- [ ] `hanko version --format dotenv` writes a `.env` file suitable for `--env-file` mounts.
+- [x] `hanko version --format dotenv` prints sorted `HANKO_*=value` lines for a `.env` file: safe to `source`, and readable by `--env-file` mounts as long as values need no quoting (docker keeps quotes literally).
 - [x] Concrete migration sketches in `examples/migrations/` for the cicd workflows hanko replaces.
 - [ ] Install path on self-hosted runners.
   Decision: bake into `actions-runner-image`; no per-job download.

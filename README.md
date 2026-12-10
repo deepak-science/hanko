@@ -89,7 +89,7 @@ Anyone who prefers a hand-rolled recipe can still call the primitives directly �
 
 | Command                              | Purpose                                                                |
 | ------------------------------------ | ---------------------------------------------------------------------- |
-| `hanko version`                      | Compute the current version. `--format <semver\|full\|json\|env\|gha>`. `--bump <patch\|minor\|major\|none>` short-circuits the bump strategy for one invocation. |
+| `hanko version`                      | Compute the current version. `--format <semver\|full\|json\|env\|dotenv\|gha>` (`dotenv` is the `env` field set as sorted, `source`-safe lines). `--bump <patch\|minor\|major\|none>` short-circuits the bump strategy for one invocation. |
 | `hanko tag [--push]`                 | Create (and optionally push) an annotated git tag for that version. Re-running `--push` on an already-tagged HEAD pushes the tag if the remote lacks it. |
 | `hanko seal [--dry-run]`             | Run the release rite: stamp targets → run hooks → commit → tag → push  |
 | `hanko stamp [format]`               | Apply declared `stamp-targets:`. With `[format]`, only targets whose `format:` matches (`hanko stamp helm`, `hanko stamp nix`, …). |
