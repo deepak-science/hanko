@@ -1,6 +1,9 @@
 package version
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/dmallubhotla/hanko/internal/config"
@@ -256,6 +259,61 @@ func TestSanitizeBranch(t *testing.T) {
 	for in, want := range cases {
 		if got := sanitizeBranch(in); got != want {
 			t.Errorf("sanitizeBranch(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAsDotenv(t *testing.T) {
+	v := Version{
+		SemVer: "1.2.3-feat.4", FullSemVer: "1.2.3-feat.4+4.abc1234",
+		Major: 1, Minor: 2, Patch: 3,
+		BranchName: `feat/it's-$(touch pwned)`, Sha: "abc1234def", ShortSha: "abc1234",
+		IsPreRelease: true,
+	}
+	want := `HANKO_BRANCH='feat/it'\''s-$(touch pwned)'
+HANKO_FULL_SEMVER=1.2.3-feat.4+4.abc1234
+HANKO_IS_PRERELEASE=true
+HANKO_MAJOR=1
+HANKO_MINOR=2
+HANKO_PATCH=3
+HANKO_SEMVER=1.2.3-feat.4
+HANKO_SHA=abc1234def
+HANKO_SHORT_SHA=abc1234
+`
+	if got := v.AsDotenv(); got != want {
+		t.Errorf("AsDotenv() =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Sourcing the output must yield each value byte-for-byte, with no command substitution.
+func TestAsDotenv_sourceRoundTrip(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh on PATH")
+	}
+	dir := t.TempDir()
+	branches := []string{
+		`feat/it's-$(touch pwned)`,
+		"a`touch pwned`b",
+		`x"y\z;&|<>*?~ #`,
+		"",
+	}
+	for _, branch := range branches {
+		v := Version{SemVer: "1.0.0", BranchName: branch}
+		if err := os.WriteFile(filepath.Join(dir, "hanko.env"), []byte(v.AsDotenv()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c := exec.Command(sh, "-c", `. ./hanko.env && printf %s "$HANKO_BRANCH"`)
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("branch %q: sourcing failed: %v\n%s", branch, err, out)
+		}
+		if string(out) != branch {
+			t.Errorf("branch %q: sourced HANKO_BRANCH = %q", branch, out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
+			t.Fatalf("branch %q: sourcing executed embedded command", branch)
 		}
 	}
 }

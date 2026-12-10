@@ -31,6 +31,17 @@ eval "$(hanko version --format env)"
 echo "$HANKO_SEMVER"
 ```
 
+## Write a `.env` file
+
+`--format dotenv` prints the same `HANKO_*` fields as `env`, sorted, one `KEY=value` per line.
+Values with shell-special characters (e.g. a branch name containing `'` or `$`) are single-quoted so the file is safe to `source`; plain values stay bare so `docker run --env-file` reads them unchanged.
+
+```sh
+hanko version --format dotenv > hanko.env
+. ./hanko.env
+echo "$HANKO_SEMVER"
+```
+
 ## Operate on a different repo
 
 ```sh
