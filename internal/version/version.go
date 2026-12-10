@@ -8,6 +8,7 @@ package version
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -234,6 +235,31 @@ func (v Version) AsEnv() map[string]string {
 		"HANKO_SHORT_SHA":     v.ShortSha,
 		"HANKO_IS_PRERELEASE": fmt.Sprintf("%t", v.IsPreRelease),
 	}
+}
+
+// AsDotenv renders AsEnv as sorted KEY=value lines that are safe to `source`.
+// Values made only of shell-inert characters stay bare so docker's `--env-file` (which keeps quotes literally) reads them unchanged; anything else is single-quoted.
+func (v Version) AsDotenv() string {
+	env := v.AsEnv()
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k + "=" + dotenvQuote(env[k]) + "\n")
+	}
+	return b.String()
+}
+
+var dotenvBare = regexp.MustCompile(`^[A-Za-z0-9._+/:@,-]+$`)
+
+func dotenvQuote(s string) string {
+	if dotenvBare.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // Expand substitutes `{field}` placeholders in `s` with values from v.
