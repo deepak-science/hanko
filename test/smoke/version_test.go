@@ -33,6 +33,13 @@ func TestVersion(t *testing.T) {
 		eq(t, "--format gha shape", want, strings.Join(got, "\n"))
 	})
 
+	t.Run("format dotenv", func(t *testing.T) {
+		sha := git(r, "rev-parse", "HEAD")
+		short := git(r, "rev-parse", "--short", "HEAD")
+		want := fmt.Sprintf("HANKO_BRANCH=main\nHANKO_FULL_SEMVER=1.2.4+2.%[2]s\nHANKO_IS_PRERELEASE=false\nHANKO_MAJOR=1\nHANKO_MINOR=2\nHANKO_PATCH=4\nHANKO_SEMVER=1.2.4\nHANKO_SHA=%[1]s\nHANKO_SHORT_SHA=%[2]s", sha, short)
+		eq(t, "--format dotenv shape", want, ok(t, dir, "version", "--format", "dotenv"))
+	})
+
 	t.Run("feature branch", func(t *testing.T) {
 		r.Checkout("feature/foo").Commit("four")
 		// git describe is reachable-only, so the two mainline commits past v1.2.3 count toward the branch too.
@@ -95,6 +102,22 @@ func TestVersion_verbose(t *testing.T) {
 	contains(t, "stderr shows the commit subject", "feat: new shiny", res.stderr)
 	contains(t, "stderr marks the strongest signal", "← strongest", res.stderr)
 	contains(t, "stderr names the direction", "direction:       minor", res.stderr)
+}
+
+// git allows `'` and `$` in branch names, so the dotenv branch value must survive `source` verbatim.
+func TestVersion_dotenvSourcesHostileBranch(t *testing.T) {
+	t.Parallel()
+	branch := "feat/it's-$(touch-pwned)"
+	r := testrepo.New(t).Commit("one").Tag("v1.0.0").Checkout(branch).Commit("two")
+	envFile := filepath.Join(t.TempDir(), "hanko.env")
+	if err := os.WriteFile(envFile, []byte(ok(t, r.Dir(), "version", "--format", "dotenv")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", "-c", `. "$1" && printf %s "$HANKO_BRANCH"`, "sh", envFile).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sourcing: %v\n%s", err, out)
+	}
+	eq(t, "sourced HANKO_BRANCH", branch, string(out))
 }
 
 func TestVersion_bumpOverride(t *testing.T) {
