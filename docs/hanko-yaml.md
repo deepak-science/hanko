@@ -65,13 +65,8 @@ dirty-suffix: true
 # Always emits a pre-release suffix.
 initial-version: "0.1.0"
 
-# Behaviour on shallow clone.
-# One of:
-#   refuse — exit non-zero (recommended; see D-004)
-#   warn   — print warning to stderr, continue
-#   ignore — silent
-# When shipping, we'll lean toward `refuse` to keep faith with the "honest about what it sees" principle.
-on-shallow: warn
+# No shallow-clone key: hanko always refuses a shallow clone (D-004).
+# An `on-shallow:` key is rejected as unknown.
 
 # Branch policy.
 # Evaluated in order; first match wins.
@@ -288,7 +283,7 @@ hanko taking sides.
 - Repo has a `.hanko.yaml` that drops `release/x.y` mapping → the catch-all `feature` rule handles all non-main branches uniformly.
   Useful for trunk-based teams.
 - Repo with `tag-prefix: '^release-(.+)$'` consumes existing `release-1.2.3` tags without renaming them.
-- Repo with `dirty-suffix: false` and `on-shallow: refuse` is the "strict CI" preset.
+- Repo with `dirty-suffix: false` is the "strict CI" preset (shallow clones are always refused, D-004).
   Likely the default in our `actions-runner-image`.
 
 ### Sealing examples
@@ -334,7 +329,7 @@ hanko taking sides.
 
 ## Cross-references
 
-- Resolves `docs/design-decisions.md`: partially **D-003** (sanitisation lives in code, but per-branch label templates extend it), **D-004** (shallow-clone behaviour becomes config-driven).
+- Resolves `docs/design-decisions.md`: partially **D-003** (sanitisation lives in code, but per-branch label templates extend it), **D-004** (shallow clones stay a hard refusal; the sketched `on-shallow:` key was dropped).
   D-002 (tag prefix) was resolved without `.hanko.yaml` — follow-existing-repo-shape covers the common case; per-branch tag prefixes remain an open question in this file.
 - Extends **D-011** semantics (`hanko tag` refuses computed prereleases): `hanko seal` defaults to refusing prereleases too, with `seal.refuse-prerelease: false` as the escape hatch (same shape as `--initial` is for `hanko tag`).
 - Keeps **D-001** out: the `--source` flag for detached HEAD stays a CLI flag, not config — it's a per-invocation concern, not a repo-level policy.
