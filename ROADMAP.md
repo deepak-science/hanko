@@ -203,7 +203,8 @@ adjacent scope.
 
 ### M5c — `hanko seal`
 
-- [x] Implements the pipeline: pre-flight refusal (dirty / prerelease), run `pre-commit:` hooks, single commit, tag, push.- [x] Template variables (`{semver}`, `{full}`, `{major}`, `{minor}`, `{patch}`, `{major-minor}`, `{short-sha}`, `{is-prerelease}`, `{branch}`) expanded in `commit-message:` and hook command strings.
+- [x] Implements the pipeline: pre-flight refusal (dirty / prerelease), run `pre-commit:` hooks, single commit, tag, push.
+- [x] Template variables (`{semver}`, `{full}`, `{major}`, `{minor}`, `{patch}`, `{major-minor}`, `{short-sha}`, `{is-prerelease}`, `{branch}`) expanded in `commit-message:` and hook command strings.
 - [x] Pre-release refusal mirrors D-011; opt out via `seal.refuse-prerelease: false`.
 - [x] `hanko seal --dry-run` walks the pipeline without mutating: shows the version, branch, target tag, commit message, and the template-expanded hook commands.
 - [x] Smoke coverage: dry-run, happy path (local, no push), refuses dirty, refuses pre-release by default.
