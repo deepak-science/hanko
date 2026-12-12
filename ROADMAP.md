@@ -186,7 +186,7 @@ adjacent scope.
 
 ### M5a — `.hanko.yaml` loader
 
-- [x] Parse the version-computation sections (existing sketch: `tag-prefix`, `mode`, `dirty-suffix`, `initial-version`, `on-shallow`, `branches`).
+- [x] Parse the version-computation sections (existing sketch: `tag-prefix`, `mode`, `dirty-suffix`, `initial-version`, `on-shallow`, `branches`). `on-shallow` was later dropped (D-004).
 - [x] Wire those into the existing `version.Compute` path; today's hard-coded defaults stay as the no-config fallback.
 - [x] Schema validation at startup; clear error pointing at the offending key.
 
@@ -257,7 +257,7 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 
 **Goal:** stop hand-waving the edge cases.
 
-- [x] Shallow-clone detection (D-004). `on-shallow: refuse|warn|ignore` config knob lives in `.hanko.yaml`.
+- [x] Shallow-clone detection (D-004). Always a refusal; the sketched `on-shallow:` knob was removed rather than wired up.
 - [x] Submodule behaviour documented: `--repo` operates only on the named repo, no recursion. Smoke-tested with a nested git repo whose tags must not leak to the parent.
 - [x] Worktree behaviour: linked worktrees (`git worktree add`) work transparently because `git rev-parse --git-dir` returns the per-worktree git dir. Smoke-tested including mid-operation refusal in a linked worktree.
 - [x] Long-tail git states: rebase / bisect / merge / cherry-pick / revert in progress all refused with a clear error pointing at `git <op> --abort` (D-017).

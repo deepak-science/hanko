@@ -132,6 +132,13 @@ func TestVersion_unbornBranch(t *testing.T) {
 	contains(t, "orphan branch", "repository has no commits", fails(t, r.Dir(), "version"))
 }
 
+// D-004 has no opt-out, so a leftover `on-shallow:` key must fail rather than look like one.
+func TestVersion_onShallowKeyIsRejected(t *testing.T) {
+	t.Parallel()
+	r := testrepo.New(t).Commit("one").WriteFile(".hanko.yaml", "on-shallow: warn\n")
+	contains(t, "names the unknown key", "field on-shallow not found", fails(t, r.Dir(), "version"))
+}
+
 // A git that can't answer the shallow question must stop the run: assuming "not shallow" would skip the D-004 refusal.
 func TestVersion_gitFailureIsNotDefaulted(t *testing.T) {
 	t.Parallel()

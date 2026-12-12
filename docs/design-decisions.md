@@ -17,10 +17,13 @@ Add to this as you go; revisit collectively rather than litigating each one in i
   Implemented in `version.sanitizeBranch`.
   Mirrors GitVersion well enough for tag-portable pre-release labels.
 
-- **D-004 — Refuse on shallow clones. No opt-out flag.**
+- **D-004 — Refuse on shallow clones. No opt-out flag, and no opt-out config key.**
   `git rev-list --count` is wrong on shallow, so any computed version would be wrong; "warn but continue" was the worst of both options.
   `cmd/resolve.go` guards every command path with `ErrShallow` if `info.Shallow` is true.
   Error message points to `fetch-depth: 0` (CI) or `git fetch --unshallow` (local).
+  The `.hanko.yaml` sketch once proposed `on-shallow: refuse|warn|ignore`; it was parsed and validated but never consulted, so `warn` silently still refused.
+  It was removed rather than honoured: `warn` and `ignore` would only add ways to ship a miscounted version.
+  A leftover `on-shallow:` key is now an unknown-key error, so nobody believes they opted out.
 
 - **D-005 — Empty repo / no commits.**
   `gitinfo.Read` returns `ErrNoCommits` when a git repo exists but has no commits.

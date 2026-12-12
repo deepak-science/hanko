@@ -109,7 +109,6 @@ A repo with no config file is treated as if it had this:
 tag-prefix: "^v?(.+)$"           # regex applied to existing tags to extract a semver; write-side follows the repo's existing tag shape
 dirty-suffix: true               # dirty worktree appends `.dirty` to build metadata
 initial-version: "0.1.0"         # base used when no semver tag is reachable
-on-shallow: refuse               # refuse | warn | ignore — see D-004
 bump-strategy: conventional-commits  # conventional-commits | fixed. conventional-commits parses commit subjects (`feat:` / `fix:` / `feat!:`) for bump direction and falls back to the branch's `increment` when no commit contributes a signal; fixed skips the parser entirely.
 
 tag-match:                       # globs that decide which tags are eligible for discovery (`git describe --match`)
