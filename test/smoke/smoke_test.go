@@ -21,6 +21,7 @@ const reexecEnv = "HANKO_SMOKE_REEXEC"
 var hankoBin string
 
 func TestMain(m *testing.M) {
+	testrepo.RunGitShimIfRequested()
 	if os.Getenv(reexecEnv) == "1" {
 		cmd.Execute()
 		os.Exit(0)
