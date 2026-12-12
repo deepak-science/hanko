@@ -136,18 +136,10 @@ func TestVersion_unbornBranch(t *testing.T) {
 func TestVersion_gitFailureIsNotDefaulted(t *testing.T) {
 	t.Parallel()
 	r := testrepo.New(t).Commit("one").Tag("v1.0.0").Commit("two")
-	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	shimDir := t.TempDir()
-	script := "#!/bin/sh\ncase \"$*\" in *--is-shallow-repository*) echo 'fatal: shim says no' >&2; exit 128 ;; esac\nexec \"" + realGit + "\" \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(shimDir, "git"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	shim := testrepo.GitShim(t, testrepo.Shim{Match: "--is-shallow-repository", Stderr: "fatal: shim says no\n", Exit: 128})
 
 	c := exec.Command(hankoBin, "--repo", r.Dir(), "version")
-	c.Env = append(os.Environ(), "PATH="+shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c.Env = append(os.Environ(), shim...)
 	out, err := c.CombinedOutput()
 	if err == nil {
 		t.Fatalf("want a failure, got exit 0\n%s", out)
