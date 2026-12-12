@@ -30,14 +30,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      # The installer tracks the latest Nix, and a store DB cached by another Nix version can fail to merge ("table ValidPaths has 9 columns but 10 values were supplied").
+      - id: nix-version
+        run: echo "tag=$(nix --version | tr -cs 'A-Za-z0-9.\n' '-')" >> "$GITHUB_OUTPUT"
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           # The darwin cross-build shares a runner arch with linux-amd64, so it gets a prefix of its own that the linux-amd64 purge can't match.
-          primary-key: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
-          restore-prefixes-first-match: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-
+          primary-key: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-${{ steps.nix-version.outputs.tag }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
+          restore-prefixes-first-match: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-${{ steps.nix-version.outputs.tag }}-
           # Cap the saved /nix/store at 3 GB so the three caches stay under GitHub's 10 GB repo limit.
           gc-max-store-size-linux: 3221225472
           # Drop stale caches for this prefix on every run, keeping only the one we just saved.
+          # The prefix omits the Nix version so caches from older Nix versions get dropped too.
           purge: true
           purge-prefixes: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-
           purge-created: 0
