@@ -39,9 +39,6 @@ type Config struct {
 	// Base used when no semver tag is reachable.
 	InitialVersion string `yaml:"initial-version,omitempty"`
 
-	// "refuse" | "warn" | "ignore".
-	OnShallow string `yaml:"on-shallow,omitempty"`
-
 	// "fixed" (default) → use each branch's declared `increment`.
 	// "conventional-commits" → parse <latest-tag>..HEAD subjects to choose
 	// the bump direction; fall back to the branch's `increment` when no
@@ -159,7 +156,6 @@ func Defaults() *Config {
 		TagPrefix:      `^v?(.+)$`,
 		DirtySuffix:    &t,
 		InitialVersion: "0.1.0",
-		OnShallow:      "refuse",
 		// D-016: default to reading Conventional Commits hints. Repos that
 		// don't follow the convention get the parser's "no signal" verdict
 		// and fall back to the per-branch `increment`, so behaviour is
@@ -215,13 +211,6 @@ func Load(startDir string) (*Config, error) {
 // keys). It runs against the user's raw input — defaults are hard-coded and
 // trusted — so error messages point at keys the user actually wrote.
 func validate(c *Config) error {
-	if c.OnShallow != "" {
-		switch c.OnShallow {
-		case "refuse", "warn", "ignore":
-		default:
-			return fmt.Errorf("on-shallow: %q is not one of refuse|warn|ignore", c.OnShallow)
-		}
-	}
 	if c.BumpStrategy != "" {
 		if err := validateBumpStrategy(c.BumpStrategy); err != nil {
 			return fmt.Errorf("bump-strategy: %w", err)
@@ -316,9 +305,6 @@ func mergeOnDefaults(user *Config) *Config {
 	}
 	if user.InitialVersion != "" {
 		out.InitialVersion = user.InitialVersion
-	}
-	if user.OnShallow != "" {
-		out.OnShallow = user.OnShallow
 	}
 	if user.BumpStrategy != "" {
 		out.BumpStrategy = user.BumpStrategy
