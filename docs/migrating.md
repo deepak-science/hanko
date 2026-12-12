@@ -88,7 +88,7 @@ hanko's defaults are listed in the [README](../README.md#config) and printed by 
 | `ignore` (`sha`, `commits-before`) | none | |
 | `assembly-*`, `update-build-number` | none | |
 | — | `dirty-suffix` | Whether a dirty worktree appends `.dirty`. |
-| — | `on-shallow` | Accepted and validated, but hanko currently refuses shallow clones whatever it says (D-004). |
+| — | `on-shallow` | Removed; hanko always refuses shallow clones, and a leftover key is an unknown-key error (D-004). |
 | — | `stamp-targets`, `seal` | Release-time file stamping and the release commit/tag/push rite; GitVersion has no counterpart. |
 
 ## `mode: ContinuousDelivery` and friends
