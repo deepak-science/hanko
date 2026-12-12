@@ -166,7 +166,7 @@ _Local: all three M3a–c subcommands work end-to-end against fixtures, smoke te
 - [ ] Install path on self-hosted runners.
   Decision: bake into `actions-runner-image`; no per-job download.
   Implementation deferred (assumes hanko binary exists on PATH).
-- [ ] Document the migration path from GitVersion in `docs/migrating.md`: field-by-field mapping, behavioural differences, gotchas around `mode: ContinuousDelivery`.
+- [x] Document the migration path from GitVersion in `docs/migrating.md`: field-by-field mapping, behavioural differences, gotchas around `mode: ContinuousDelivery`.
 
 **Exit criteria:** one PR in another repo replacing a GitVersion step with hanko, with no consumer-visible diff in version strings.
 
@@ -203,13 +203,11 @@ adjacent scope.
 
 ### M5c — `hanko seal`
 
-- [x] Implements the pipeline: pre-flight refusal (dirty / prerelease), run `pre-commit:` hooks, single commit, tag, push.
-  (Declarative stamping defers to M5b; users invoke per-format stampers as `pre-commit:` shell hooks for now.)
-- [x] Template variables (`{semver}`, `{full}`, `{major}`, `{minor}`, `{patch}`, `{major-minor}`, `{short-sha}`, `{is-prerelease}`, `{branch}`) expanded in `commit-message:` and hook command strings.
+- [x] Implements the pipeline: pre-flight refusal (dirty / prerelease), run `pre-commit:` hooks, single commit, tag, push.- [x] Template variables (`{semver}`, `{full}`, `{major}`, `{minor}`, `{patch}`, `{major-minor}`, `{short-sha}`, `{is-prerelease}`, `{branch}`) expanded in `commit-message:` and hook command strings.
 - [x] Pre-release refusal mirrors D-011; opt out via `seal.refuse-prerelease: false`.
 - [x] `hanko seal --dry-run` walks the pipeline without mutating: shows the version, branch, target tag, commit message, and the template-expanded hook commands.
 - [x] Smoke coverage: dry-run, happy path (local, no push), refuses dirty, refuses pre-release by default.
-- [ ] Once M5b lands, seal will run the declarative `hanko stamp` pass before the `pre-commit:` hooks — no schema change, just one extra step in the pipeline.
+- [x] Seal runs the declarative `hanko stamp` pass before the `pre-commit:` hooks (landed with M5b) — no schema change, just one extra step in the pipeline.
 
 ### M5e — Bump strategies
 

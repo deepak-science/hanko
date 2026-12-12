@@ -4,6 +4,7 @@
 
 `hanko` is a small Go CLI that computes a version from your git history and stamps it onto build artifacts: container images, helm charts, Go binaries, OS packages, archives.
 It is intended as a more specific, single-static-binary replacement for [GitVersion](https://github.com/GitTools/GitVersion).
+Coming from GitVersion? [`docs/migrating.md`](./docs/migrating.md) maps its config keys and output variables to hanko's and lists where the computed versions differ.
 
 ## Philosophy
 
