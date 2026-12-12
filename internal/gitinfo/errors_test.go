@@ -3,7 +3,6 @@ package gitinfo
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,23 +50,23 @@ func TestCommitsSince_logFailureIsAnError(t *testing.T) {
 	}
 }
 
-// shimGit puts a `git` ahead of the real one on PATH that runs `body` when its arguments contain `args`, and is the real git otherwise.
-// For calls that no repo state can make fail on their own once HEAD resolves.
-func shimGit(t *testing.T, args, body string) {
-	t.Helper()
-	real, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	script := "#!/bin/sh\ncase \"$*\" in *\"" + args + "\"*) " + body + " ;; esac\nexec \"" + real + "\" \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+func TestMain(m *testing.M) {
+	testrepo.RunGitShimIfRequested()
+	os.Exit(m.Run())
 }
 
-const shimFail = "echo 'fatal: shim says no' >&2; exit 128"
+// shimGit fakes the git call whose arguments contain s.Match, for calls that no repo state can make fail on their own once HEAD resolves.
+func shimGit(t *testing.T, s testrepo.Shim) {
+	t.Helper()
+	for _, kv := range testrepo.GitShim(t, s) {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+}
+
+func shimFail(args string) testrepo.Shim {
+	return testrepo.Shim{Match: args, Stderr: "fatal: shim says no\n", Exit: 128}
+}
 
 func TestRead_revParseFailuresAreErrors(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
@@ -78,7 +77,7 @@ func TestRead_revParseFailuresAreErrors(t *testing.T) {
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			r := testrepo.New(t).Commit("first")
-			shimGit(t, tc.args, shimFail)
+			shimGit(t, shimFail(tc.args))
 			_, err := Read(r.Dir(), defaultGlobs())
 			wantErrContaining(t, err, tc.want)
 			wantErrContaining(t, err, "fatal: shim says no")
@@ -89,7 +88,7 @@ func TestRead_revParseFailuresAreErrors(t *testing.T) {
 // git before 2.15 doesn't know --is-shallow-repository: it echoes the flag and exits 0.
 func TestRead_unrecognisedShallowAnswerIsAnError(t *testing.T) {
 	r := testrepo.New(t).Commit("first")
-	shimGit(t, "rev-parse --is-shallow-repository", "echo --is-shallow-repository; exit 0")
+	shimGit(t, testrepo.Shim{Match: "rev-parse --is-shallow-repository", Stdout: "--is-shallow-repository\n"})
 	_, err := Read(r.Dir(), defaultGlobs())
 	wantErrContaining(t, err, `unexpected rev-parse output "--is-shallow-repository"`)
 }
