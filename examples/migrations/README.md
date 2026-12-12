@@ -2,6 +2,7 @@
 
 Concrete before/after examples for the cicd shared workflows.
 Each migration is paired with a "what got better and why" callout so we can pressure-test whether hanko actually earns its slot before pushing it into production.
+For the field-by-field reference (GitVersion output variables and `GitVersion.yml` keys → hanko, and where versions differ), see [`docs/migrating.md`](../../docs/migrating.md).
 
 ## What we're optimising for
 
@@ -46,17 +47,14 @@ With GitVersion you save the install cost by computing once and reusing; with ha
 
 ## Known limitations to surface in any migration PR
 
+[`docs/migrating.md`](../../docs/migrating.md#behavioural-differences) has the full list; the ones that bite these workflows:
+
 - **Default branch detection.**
-  `hanko stamp docker tags` currently hardcodes `main`/`master` as mainline.
-  Repos with `develop` or another default branch will not emit `:latest`.
-  [D-009](../../docs/design-decisions.md#d-009) tracks the fix; until then, callers can `--extra latest` conditionally.
-- **Detached HEAD on tag-push events.**
-  `github.ref` is the tag, not the branch, so hanko falls back to a `"detached"` sentinel.
-  Callers should pass `--source <branch>` when running on a tag event.
-  [D-001](../../docs/design-decisions.md#d-001).
+  `hanko version docker tags --latest-on-default-branch` hardcodes `main`/`master` as mainline, whatever `.hanko.yaml`'s `branches:` say.
+  Repos with `develop` or another default branch will not emit `:latest` that way.
+  [D-009](../../docs/design-decisions.md#d-009); until it changes, callers can `--extra latest` conditionally.
+- **Detached HEAD.**
+  A tag-push checkout (detached at the tag) emits the tag's version verbatim ([D-001](../../docs/design-decisions.md#d-001)).
+  Any other detached checkout, including the default `pull_request` merge-commit checkout, computes `<base>-detached.<n>`; check out `github.head_ref` instead.
 - **Shallow clones.**
-  Hanko silently miscount-able on shallow today.
-  [D-004](../../docs/design-decisions.md#d-004) — until resolved, every caller workflow must `fetch-depth: 0`.
-- **Configurability.**
-  `.hanko.yaml` is sketched but not implemented.
-  Repos that diverge from the hardcoded branch policy (mainline / release/x.y / hotfix/* / feature) get the policy that's in `internal/version/version.go` and nothing else for now.
+  Hanko refuses them ([D-004](../../docs/design-decisions.md#d-004)), so every caller workflow must `fetch-depth: 0`.
