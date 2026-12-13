@@ -30,14 +30,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      # The installer tracks the latest Nix, and a store DB cached by another Nix version can fail to merge ("table ValidPaths has 9 columns but 10 values were supplied").
+        with:
+          # Determinate Nix 3.25.0 adds a ValidPaths column that cache-nix-action's DB merge can't take (nix-community/cache-nix-action#372); unpin once that is fixed.
+          source-tag: v3.24.5
+      # A store DB saved by another Nix version can fail to import, so the Nix version is part of the restore key.
       - id: nix-version
-        run: echo "tag=$(nix --version | tr -cs 'A-Za-z0-9.\n' '-')" >> "$GITHUB_OUTPUT"
+        run: echo "v=$(nix --version | tr -c 'A-Za-z0-9.\n' '-')" >> "$GITHUB_OUTPUT"
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           # The darwin cross-build shares a runner arch with linux-amd64, so it gets a prefix of its own that the linux-amd64 purge can't match.
-          primary-key: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-${{ steps.nix-version.outputs.tag }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
-          restore-prefixes-first-match: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-${{ steps.nix-version.outputs.tag }}-
+          primary-key: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-${{ steps.nix-version.outputs.v }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
+          restore-prefixes-first-match: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-${{ steps.nix-version.outputs.v }}-
           # Cap the saved /nix/store at 3 GB so the three caches stay under GitHub's 10 GB repo limit.
           gc-max-store-size-linux: 3221225472
           # Drop stale caches for this prefix on every run, keeping only the one we just saved.
@@ -54,13 +57,28 @@ jobs:
           cp ./result/bin/hanko hanko-${{ matrix.target }}
       - name: Compute checksums
         run: shasum -a 256 hanko-${{ matrix.target }} > checksums-${{ matrix.target }}.txt
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hanko-${{ matrix.target }}
           path: |
             hanko-${{ matrix.target }}
             checksums-${{ matrix.target }}.txt
           retention-days: 7
+  # Plain `go test` without Nix, so the suite (smoke tests included) also runs on hosts the Nix job can't: native darwin and Windows.
+  go-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runs-on: [ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
   publish:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
@@ -69,7 +87,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: hanko-*
           merge-multiple: true
@@ -103,7 +121,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Mint App token
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

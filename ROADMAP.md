@@ -161,12 +161,12 @@ _Local: all three M3a–c subcommands work end-to-end against fixtures, smoke te
 
 - [x] `hanko version --format gha` writes `full=...` etc. to `$GITHUB_OUTPUT`.
   (Pulled forward to M1.)
-- [ ] `hanko version --format dotenv` writes a `.env` file suitable for `--env-file` mounts.
+- [x] `hanko version --format dotenv` prints sorted `HANKO_*=value` lines for a `.env` file: safe to `source`, and readable by `--env-file` mounts as long as values need no quoting (docker keeps quotes literally).
 - [x] Concrete migration sketches in `examples/migrations/` for the cicd workflows hanko replaces.
 - [ ] Install path on self-hosted runners.
   Decision: bake into `actions-runner-image`; no per-job download.
   Implementation deferred (assumes hanko binary exists on PATH).
-- [ ] Document the migration path from GitVersion in `docs/migrating.md`: field-by-field mapping, behavioural differences, gotchas around `mode: ContinuousDelivery`.
+- [x] Document the migration path from GitVersion in `docs/migrating.md`: field-by-field mapping, behavioural differences, gotchas around `mode: ContinuousDelivery`.
 
 **Exit criteria:** one PR in another repo replacing a GitVersion step with hanko, with no consumer-visible diff in version strings.
 
@@ -186,7 +186,7 @@ adjacent scope.
 
 ### M5a — `.hanko.yaml` loader
 
-- [x] Parse the version-computation sections (existing sketch: `tag-prefix`, `mode`, `dirty-suffix`, `initial-version`, `on-shallow`, `branches`).
+- [x] Parse the version-computation sections (existing sketch: `tag-prefix`, `mode`, `dirty-suffix`, `initial-version`, `on-shallow`, `branches`). `on-shallow` was later dropped (D-004).
 - [x] Wire those into the existing `version.Compute` path; today's hard-coded defaults stay as the no-config fallback.
 - [x] Schema validation at startup; clear error pointing at the offending key.
 
@@ -204,12 +204,11 @@ adjacent scope.
 ### M5c — `hanko seal`
 
 - [x] Implements the pipeline: pre-flight refusal (dirty / prerelease), run `pre-commit:` hooks, single commit, tag, push.
-  (Declarative stamping defers to M5b; users invoke per-format stampers as `pre-commit:` shell hooks for now.)
 - [x] Template variables (`{semver}`, `{full}`, `{major}`, `{minor}`, `{patch}`, `{major-minor}`, `{short-sha}`, `{is-prerelease}`, `{branch}`) expanded in `commit-message:` and hook command strings.
 - [x] Pre-release refusal mirrors D-011; opt out via `seal.refuse-prerelease: false`.
 - [x] `hanko seal --dry-run` walks the pipeline without mutating: shows the version, branch, target tag, commit message, and the template-expanded hook commands.
 - [x] Smoke coverage: dry-run, happy path (local, no push), refuses dirty, refuses pre-release by default.
-- [ ] Once M5b lands, seal will run the declarative `hanko stamp` pass before the `pre-commit:` hooks — no schema change, just one extra step in the pipeline.
+- [x] Seal runs the declarative `hanko stamp` pass before the `pre-commit:` hooks (landed with M5b) — no schema change, just one extra step in the pipeline.
 
 ### M5e — Bump strategies
 
@@ -257,11 +256,12 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 
 **Goal:** stop hand-waving the edge cases.
 
-- [x] Shallow-clone detection (D-004). `on-shallow: refuse|warn|ignore` config knob lives in `.hanko.yaml`.
+- [x] Shallow-clone detection (D-004). Always a refusal; the sketched `on-shallow:` knob was removed rather than wired up.
 - [x] Submodule behaviour documented: `--repo` operates only on the named repo, no recursion. Smoke-tested with a nested git repo whose tags must not leak to the parent.
 - [x] Worktree behaviour: linked worktrees (`git worktree add`) work transparently because `git rev-parse --git-dir` returns the per-worktree git dir. Smoke-tested including mid-operation refusal in a linked worktree.
 - [x] Long-tail git states: rebase / bisect / merge / cherry-pick / revert in progress all refused with a clear error pointing at `git <op> --abort` (D-017).
-- Cross-platform CI: matrix of `linux/x86_64`, `linux/arm64`, `darwin/arm64`, `windows/x86_64` for at least the smoke tests.
+- [x] Cross-platform CI: full `go test ./...` (smoke included) on `linux/x86_64` (Nix job), plus `linux/arm64`, `darwin/arm64` and `windows/x86_64` via `actions/setup-go` with no Nix.
+  Tests that fake a failing git use a copy of the test binary as the shim rather than a `#!/bin/sh` script, which Windows can't find on PATH.
 - [x] Golangci-lint clean (0 issues across `./...`); wired as `checks.golangci-lint` so it runs under `nix flake check`.
 - [x] Coverage > 70% on `internal/version` (currently 82.4%); every `internal/*` package above 70% except `internal/logging` (small, 0%).
 - [x] **Smoke-test reorg.**

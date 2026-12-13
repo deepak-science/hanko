@@ -45,7 +45,7 @@ func TestLoad_partialFileMerges(t *testing.T) {
 	dir := t.TempDir()
 	yaml := `
 tag-prefix: "^release-(.+)$"
-on-shallow: warn
+initial-version: "1.0.0"
 `
 	if err := os.WriteFile(filepath.Join(dir, ConfigFileName), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
@@ -57,12 +57,12 @@ on-shallow: warn
 	if cfg.TagPrefix != "^release-(.+)$" {
 		t.Errorf("TagPrefix = %q, want override", cfg.TagPrefix)
 	}
-	if cfg.OnShallow != "warn" {
-		t.Errorf("OnShallow = %q, want override", cfg.OnShallow)
+	if cfg.InitialVersion != "1.0.0" {
+		t.Errorf("InitialVersion = %q, want override", cfg.InitialVersion)
 	}
 	// Untouched keys should retain defaults.
-	if cfg.InitialVersion != Defaults().InitialVersion {
-		t.Errorf("InitialVersion = %q, want default %q", cfg.InitialVersion, Defaults().InitialVersion)
+	if cfg.BumpStrategy != Defaults().BumpStrategy {
+		t.Errorf("BumpStrategy = %q, want default %q", cfg.BumpStrategy, Defaults().BumpStrategy)
 	}
 	if len(cfg.Branches) != len(Defaults().Branches) {
 		t.Errorf("Branches should fall back to defaults; got len %d", len(cfg.Branches))
@@ -156,9 +156,10 @@ func TestLoad_validationErrors(t *testing.T) {
 		wantInErr string
 	}{
 		{
-			name:      "invalid on-shallow",
-			yaml:      "on-shallow: maybe\n",
-			wantInErr: "on-shallow",
+			// Removed key (D-004: shallow clones always refuse); must fail loudly, not be silently ignored.
+			name:      "removed on-shallow",
+			yaml:      "on-shallow: warn\n",
+			wantInErr: "field on-shallow not found",
 		},
 		{
 			name:      "invalid bump-strategy",
@@ -299,7 +300,7 @@ func TestLoad_fixedKeysFormatsAcceptOmittedKeys(t *testing.T) {
 
 func TestLoad_walksUpToFindConfig(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, ConfigFileName), []byte("on-shallow: ignore\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ConfigFileName), []byte("initial-version: \"2.0.0\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	nested := filepath.Join(root, "a", "b", "c")
@@ -310,7 +311,7 @@ func TestLoad_walksUpToFindConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.OnShallow != "ignore" {
-		t.Errorf("OnShallow = %q, expected to be picked up from parent dir", cfg.OnShallow)
+	if cfg.InitialVersion != "2.0.0" {
+		t.Errorf("InitialVersion = %q, expected to be picked up from parent dir", cfg.InitialVersion)
 	}
 }
