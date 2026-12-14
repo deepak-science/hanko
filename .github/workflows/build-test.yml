@@ -44,6 +44,7 @@ jobs:
           # Cap the saved /nix/store at 3 GB so the three caches stay under GitHub's 10 GB repo limit.
           gc-max-store-size-linux: 3221225472
           # Drop stale caches for this prefix on every run, keeping only the one we just saved.
+          # The prefix omits the Nix version so caches from older Nix versions get dropped too.
           purge: true
           purge-prefixes: nix-${{ matrix.target == 'darwin-arm64' && 'cross-darwin-arm64' || format('{0}-{1}', runner.os, runner.arch) }}-
           purge-created: 0
