@@ -17,13 +17,13 @@ set -euo pipefail
 
 HANKO="${1:-${HANKO:-}}"
 if [[ -z $HANKO ]]; then
-  echo "building hanko via go build..."
-  HANKO="$(mktemp -d)/hanko"
-  go build -o "$HANKO" .
+	echo "building hanko via go build..."
+	HANKO="$(mktemp -d)/hanko"
+	go build -o "$HANKO" .
 fi
 [[ -x $HANKO ]] || {
-  echo "hanko binary not found or not executable: $HANKO" >&2
-  exit 2
+	echo "hanko binary not found or not executable: $HANKO" >&2
+	exit 2
 }
 
 # ── tiny assertion framework ───────────────────────────────────────────────
@@ -33,23 +33,23 @@ fail=0
 fail_names=()
 
 ok() {
-  printf "  ok   %s\n" "$1"
-  pass=$((pass + 1))
+	printf "  ok   %s\n" "$1"
+	pass=$((pass + 1))
 }
 fail() {
-  printf "  FAIL %s\n        want: %q\n        got:  %q\n" "$1" "$2" "$3"
-  fail=$((fail + 1))
-  fail_names+=("$1")
+	printf "  FAIL %s\n        want: %q\n        got:  %q\n" "$1" "$2" "$3"
+	fail=$((fail + 1))
+	fail_names+=("$1")
 }
 
 assert_eq() {
-  if [[ $2 == "$3" ]]; then ok "$1"; else fail "$1" "$2" "$3"; fi
+	if [[ $2 == "$3" ]]; then ok "$1"; else fail "$1" "$2" "$3"; fi
 }
 assert_contains() {
-  if [[ $3 == *"$2"* ]]; then ok "$1"; else fail "$1" "*$2*" "$3"; fi
+	if [[ $3 == *"$2"* ]]; then ok "$1"; else fail "$1" "*$2*" "$3"; fi
 }
 assert_exit() {
-  if [[ $2 -eq $3 ]]; then ok "$1"; else fail "$1" "exit $2" "exit $3"; fi
+	if [[ $2 -eq $3 ]]; then ok "$1"; else fail "$1" "exit $2" "exit $3"; fi
 }
 
 # ── repo helpers ───────────────────────────────────────────────────────────
@@ -61,38 +61,38 @@ export GIT_COMMITTER_NAME="flow"
 export GIT_COMMITTER_EMAIL="flow@example.invalid"
 
 mkrepo() {
-  local dir
-  dir="$(mktemp -d)"
-  git -C "$dir" init -q --initial-branch=main
-  git -C "$dir" config user.email flow@example.invalid
-  git -C "$dir" config user.name flow
-  git -C "$dir" config commit.gpgsign false
-  git -C "$dir" config tag.gpgsign false
-  printf "%s" "$dir"
+	local dir
+	dir="$(mktemp -d)"
+	git -C "$dir" init -q --initial-branch=main
+	git -C "$dir" config user.email flow@example.invalid
+	git -C "$dir" config user.name flow
+	git -C "$dir" config commit.gpgsign false
+	git -C "$dir" config tag.gpgsign false
+	printf "%s" "$dir"
 }
 
 # commit <repo> <msg> [date]
 # Bumps a numbered counter file so each commit's content is unique even with the same message.
 commit() {
-  local repo="$1" msg="$2" date="${3:-2026-01-01T00:00:00Z}"
-  local n
-  n=$(($(cat "$repo/.n" 2>/dev/null || echo 0) + 1))
-  echo "$n" >"$repo/.n"
-  echo "$msg" >>"$repo/f"
-  git -C "$repo" add f .n
-  GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date" \
-    git -C "$repo" commit -q -m "$msg"
+	local repo="$1" msg="$2" date="${3:-2026-01-01T00:00:00Z}"
+	local n
+	n=$(($(cat "$repo/.n" 2>/dev/null || echo 0) + 1))
+	echo "$n" >"$repo/.n"
+	echo "$msg" >>"$repo/f"
+	git -C "$repo" add f .n
+	GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date" \
+		git -C "$repo" commit -q -m "$msg"
 }
 
 # annotated_tag <repo> <name>
 annotated_tag() {
-  GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" \
-    git -C "$1" tag -a "$2" -m "$2"
+	GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" \
+		git -C "$1" tag -a "$2" -m "$2"
 }
 
 # lightweight_tag <repo> <name>
 lightweight_tag() {
-  git -C "$1" tag "$2"
+	git -C "$1" tag "$2"
 }
 
 section() { printf "\n== %s ==\n" "$1"; }
@@ -168,7 +168,7 @@ assert_contains "error suggests merging to main" "merge to main" "$out"
 # The shared counter file `.n` would otherwise conflict; resolve in favour of the hotfix side.
 git -C "$repo" checkout -q main
 GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" \
-  git -C "$repo" merge --no-ff -X theirs -q -m "Merge hotfix/p1" hotfix/p1
+	git -C "$repo" merge --no-ff -X theirs -q -m "Merge hotfix/p1" hotfix/p1
 # After merge: main is past v1.1.0; D-013 bumps patch by 1.
 # Latest reachable semver tag is v1.1.0 (no prerelease tags were created because D-011 prevented them).
 got=$("$HANKO" --repo "$repo" version)
@@ -469,15 +469,15 @@ assert_eq "remote now has v1.0.1 at HEAD" "$(git -C "$late" rev-parse HEAD)" "$(
 section "S11 — tag --push / seal fetch remote tags before computing"
 git -C "$repo" push -q origin v1.0.0
 tagless_clone() {
-  local dir
-  dir=$(mktemp -d)/clone
-  git clone -q -b main "$bare" "$dir"
-  git -C "$dir" config user.email t@e.invalid
-  git -C "$dir" config user.name t
-  git -C "$dir" config commit.gpgsign false
-  git -C "$dir" config tag.gpgsign false
-  git -C "$dir" tag -d v1.0.1 >/dev/null
-  printf "%s" "$dir"
+	local dir
+	dir=$(mktemp -d)/clone
+	git clone -q -b main "$bare" "$dir"
+	git -C "$dir" config user.email t@e.invalid
+	git -C "$dir" config user.name t
+	git -C "$dir" config commit.gpgsign false
+	git -C "$dir" config tag.gpgsign false
+	git -C "$dir" tag -d v1.0.1 >/dev/null
+	printf "%s" "$dir"
 }
 
 stale=$(tagless_clone)
@@ -557,7 +557,7 @@ assert_contains "then seal is a no-op" "no release needed" "$got"
 
 printf "\n%d passed, %d failed\n" "$pass" "$fail"
 if ((fail > 0)); then
-  printf "failed tests:\n"
-  for n in "${fail_names[@]}"; do printf "  - %s\n" "$n"; done
-  exit 1
+	printf "failed tests:\n"
+	for n in "${fail_names[@]}"; do printf "  - %s\n" "$n"; done
+	exit 1
 fi
