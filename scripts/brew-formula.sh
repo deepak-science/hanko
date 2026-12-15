@@ -10,13 +10,13 @@ sums="${2:?usage: brew-formula.sh <tag> <checksums.txt>}"
 base="https://github.com/deepak-science/hanko/releases/download/${tag}"
 
 sha() {
-  local s
-  s=$(awk -v f="$1" '$2 == f { print $1 }' "$sums")
-  [[ -n $s ]] || {
-    echo >&2 "no checksum for $1 in $sums"
-    exit 1
-  }
-  echo "$s"
+	local s
+	s=$(awk -v f="$1" '$2 == f { print $1 }' "$sums")
+	[[ -n $s ]] || {
+		echo >&2 "no checksum for $1 in $sums"
+		exit 1
+	}
+	echo "$s"
 }
 
 cat <<EOF
