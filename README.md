@@ -227,6 +227,7 @@ Common tasks live in the `justfile`:
 - `just smoke` — CLI smoke tests on minimal repos (verifies command shape, flag handling, exit codes); `HANKO=./result/bin/hanko just smoke` runs them against a built binary
 - `just flows` — CLI flow tests on mock repos with realistic tag histories (verifies outcomes on hotfix / release-branch / multi-tag / push-to-remote scenarios)
 - `just check-cli` — both `smoke` and `flows`
+- `just bench` — `hanko version` cold-start benchmark on a synthetic 10k-commit repo (median/p95); `just build && just bench ./result/bin/hanko` (or `HANKO=./result/bin/hanko just bench`) times the real build
 - `just check` — `nix flake check`
 - `just fmt` — format files via treefmt
 - `just fixtures` — (re)build dev fixtures under `./fixtures/` (gitignored)

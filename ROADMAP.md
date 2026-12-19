@@ -48,8 +48,8 @@ Compute a meaningful SemVer from tags + commit count + branch.
 - [x] Parse the latest reachable tag as semver (`v1.2.3` → `{1,2,3}`).
 - [x] Count commits since that tag (`git rev-list --count <tag>..HEAD`).
 - [x] Apply branch-name policy:
-  - `main` / `master` → `<major>.<minor>.<patch+commits>`
-  - `release/x.y`     → `<x>.<y>.<patch+commits>`
+  - `main` / `master` → `<major>.<minor>.<patch+1>`; at the tag itself, the tag verbatim (D-013)
+  - `release/x.y`     → `<x>.<y>.<patch+1>`; at the tag itself, the tag verbatim (D-013)
   - `hotfix/*`        → `<major>.<minor>.<patch+1>-hotfix.<n>`
   - everything else   → `<base>-<sanitized-branch>.<n>` (pre-release)
 - [x] Append build metadata: `+<commits>.<short-sha>` for `FullSemVer`.
@@ -57,7 +57,7 @@ Compute a meaningful SemVer from tags + commit count + branch.
   Moved to its own milestone, **M5e — Bump strategies**, now that `.hanko.yaml` is wired in M5a.
 - [x] Handle edge cases:
   - [x] No tags in repo → `0.1.0-<branch>.<n>` (always pre-release; see `docs/design-decisions.md`)
-  - [~] Detached HEAD → falls back to `"detached"` sentinel; `--source` flag still TBD (D-001)
+  - [x] Detached HEAD → at a tag, emits the tag verbatim; otherwise `<base>-detached.<n>`; no `--source` flag (D-001)
   - [x] Dirty worktree → appends `.dirty` to build metadata
 - [x] Unit tests with table-driven fixtures (small temp repos via `git init`).
 - [x] **Pulled forward from M4:** `--format gha` emits the cicd resolve-version contract shape directly to `$GITHUB_OUTPUT`.
@@ -70,7 +70,7 @@ Compute a meaningful SemVer from tags + commit count + branch.
   Likely keep shelling out for v1 and cache results in-process.
 - **Config file format.**
   `.hanko.yaml` at repo root, optional, with branch policy overrides.
-  Keep field names borrowed from GitVersion (`mode`, `branches.*.tag`, `branches.*.increment`).
+  Keep field names borrowed from GitVersion (`branches.*.label`, `branches.*.increment`); `mode` was later dropped (D-013).
   See `docs/hanko-yaml.md` for the sketch.
 
 **Exit criteria:** on a real project with tags, `hanko version` produces a SemVer that matches what we'd hand-pick.
@@ -186,7 +186,7 @@ adjacent scope.
 
 ### M5a — `.hanko.yaml` loader
 
-- [x] Parse the version-computation sections (existing sketch: `tag-prefix`, `mode`, `dirty-suffix`, `initial-version`, `on-shallow`, `branches`). `on-shallow` was later dropped (D-004).
+- [x] Parse the version-computation sections (existing sketch: `tag-prefix`, `mode`, `dirty-suffix`, `initial-version`, `on-shallow`, `branches`). `on-shallow` was later dropped (D-004), and `mode` too (D-013).
 - [x] Wire those into the existing `version.Compute` path; today's hard-coded defaults stay as the no-config fallback.
 - [x] Schema validation at startup; clear error pointing at the offending key.
 
@@ -263,7 +263,7 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 - [x] Cross-platform CI: full `go test ./...` (smoke included) on `linux/x86_64` (Nix job), plus `linux/arm64`, `darwin/arm64` and `windows/x86_64` via `actions/setup-go` with no Nix.
   Tests that fake a failing git use a copy of the test binary as the shim rather than a `#!/bin/sh` script, which Windows can't find on PATH.
 - [x] Golangci-lint clean (0 issues across `./...`); wired as `checks.golangci-lint` so it runs under `nix flake check`.
-- [x] Coverage > 70% on `internal/version` (currently 82.4%); every `internal/*` package above 70% except `internal/logging` (small, 0%).
+- [x] Coverage > 70% on `internal/version` (currently 82.4%); every `internal/*` package above 70% (`internal/logging` at 100%).
 - [x] **Smoke-test reorg.**
   `test/smoke/smoke.sh` (~880 lines, ~130 assertions) migrated to `go test ./test/smoke/...`, one `Test*` per section, parallel across repos.
   The test binary re-execs itself as hanko, so plain `go test ./...` covers smoke with no prior build — the precondition for a non-Nix Windows job.
@@ -281,7 +281,9 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 - [x] Output stability promise: SemVer fields and JSON shape are frozen.
   New fields are additive; renames / removals require a v2.
   `TestOutputFieldNamesFrozen` pins the `--format json` and `--format gha` field names; README "Output stability" states the promise.
-- `hanko version` cold-start latency < 100ms on a 10k-commit repo (M1 should already be close; M5 measures and protects).
+- `hanko version` cold-start latency < 100ms on a 10k-commit repo.
+  `just bench` (`test/perf`) measures it; no CI assertion, since shared runners are too noisy.
+  _Measured: 46–51ms median, 53–83ms p95 over six 200-run passes (nix-built binary, 10k commits, 4 tags, AMD Ryzen 7 8840HS under WSL2, 2026-12-19)._
 - [x] README has a 30-second quickstart and a side-by-side comparison with GitVersion.
 - Tagged `v1.0.0`.
   Released as a static binary on GitHub Releases plus a Nix package in this flake.
@@ -309,5 +311,6 @@ These are tempting but should wait:
 
 - Should hanko ever build the image (vs. only emit labels/tags for someone else's `docker build`)?
   Leaning: only emit, build is someone else's job.
-- Behaviour on the very first commit (no parent, no tags) — return `0.1.0-rc.1`?
-  Pick once we have a test for it in M1.
+- ~~Behaviour on the very first commit (no parent, no tags) — return `0.1.0-rc.1`?~~
+  Resolved: no tags → `0.1.0-<branch>.<n>`, always pre-release (M1 edge cases; "No-tag base is always a pre-release" in `docs/design-decisions.md`).
+  No commits at all → `ErrNoCommits` (D-005).
