@@ -86,6 +86,16 @@ Add to this as you go; revisit collectively rather than litigating each one in i
   Costs one `git ls-remote` per push URL per run.
   **Not covered**: only the latest reachable tag is checked, so an unpublished tag older than that stays local; `push-remote: ""` checks nothing.
 
+- **D-026 — `dockerfile-labels` is a build-time stamp target; `seal` skips it.**
+  The engine writes `revision` (HEAD's SHA) and `created` (HEAD's commit date) alongside `version`.
+  Under seal, HEAD at stamp time is the release commit's parent, so a committed Dockerfile would name the wrong commit — and no commit can contain its own SHA.
+  Stamping only `version` under seal was rejected: it leaves `revision` / `created` stale next to a fresh version, a quieter lie.
+  Refusing a config with such a target was rejected too: the target has to live in `stamp-targets:` for `hanko stamp dockerfile-labels` to find it.
+  So `stamper.FormatRecordsCommit` marks the format, seal skips those targets with a note on stderr (and in `--dry-run`), and the build job runs `hanko stamp dockerfile-labels` before `docker build`.
+  The engine edits, never inserts: a missing label is an error, since where to add one (which stage, which `LABEL`) is a guess.
+  It also refuses a value that references a build variable, because the user wired that label to `--build-arg` and a literal would silently cut that wire.
+  To carry more than one value, `stamper.Stamp` takes a `Target` (format, keys, static labels) and `Values` (version, revision, created) instead of a single version string.
+
 - **D-009 — Hardcode main/master as the only mainline branches. No `--default-branch` flag.**
   Org policy: `main` is the canonical name; `master` is kept for legacy.
   Anything else (`develop`, `trunk`, …) is outside hanko's convention and gets feature-branch treatment.
