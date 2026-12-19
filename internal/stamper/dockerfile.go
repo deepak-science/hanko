@@ -137,8 +137,8 @@ func dockerfileEscape(lines []string) byte {
 	return '\\'
 }
 
-// heredocWordRE is BuildKit's heredoc-opener rule, applied to one whole unquoted word (`<<EOF`, `<<-"EOF"`).
-var heredocWordRE = regexp.MustCompile(`^<<(-?)([^<]*)$`)
+// heredocWordRE is BuildKit's heredoc-opener rule (parser.go reHeredoc), applied to one whole unquoted word (`<<EOF`, `<<-"EOF"`, `3<<EOF`).
+var heredocWordRE = regexp.MustCompile(`^(\d*)<<(-?)\s*([^<]*)$`)
 
 type textPos struct{ line, col int }
 
@@ -199,21 +199,21 @@ func scanDockerfileLabels(lines []string, esc byte) ([]labelPair, error) {
 }
 
 // skipHeredocs returns the line after the bodies of the heredocs opened by the instruction's words, starting at line `from`.
-// Like BuildKit, only an unquoted word starting with `<<` opens one, so `'s/<<X>>/y/'` or `$((1<<N))` don't.
+// Like BuildKit, only an unquoted word starting with `<<` (after optional fd digits, as in `3<<EOF`) opens one, so `'s/<<X>>/y/'` or `$((1<<N))` don't.
 func skipHeredocs(lines []string, from int, text []byte, pos []textPos, words []word, esc byte) (int, error) {
 	for _, w := range words {
 		m := heredocWordRE.FindStringSubmatch(w.str(text))
 		if m == nil {
 			continue
 		}
-		name, _ := decodeWord(m[2], esc)
+		name, _ := decodeWord(m[3], esc)
 		if name == "" {
 			continue
 		}
 		found := false
 		for from < len(lines) && !found {
 			l := strings.TrimRight(lines[from], "\r")
-			if m[1] == "-" {
+			if m[2] == "-" {
 				l = strings.TrimLeft(l, "\t")
 			}
 			from++

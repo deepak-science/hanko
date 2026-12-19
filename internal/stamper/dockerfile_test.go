@@ -229,9 +229,10 @@ func TestDockerfile_falseHeredocBetweenStages(t *testing.T) {
 
 func TestDockerfile_quotedAndDashHeredocs(t *testing.T) {
 	in := "FROM a\nCOPY <<\"CONF\" /etc/x\nLABEL org.opencontainers.image.version=9\nCONF\n" +
-		"RUN <<-EOF\n\tLABEL org.opencontainers.image.version=9\n\tEOF\n" + allLabels
+		"RUN <<-EOF\n\tLABEL org.opencontainers.image.version=9\n\tEOF\n" +
+		"RUN cat 3<<EOF\nLABEL org.opencontainers.image.version=9\nEOF\n" + allLabels
 	out, _ := stampDocker(t, in, nil)
-	if strings.Count(out, "version=9") != 2 || !strings.Contains(out, "version=1.2.3") {
+	if strings.Count(out, "version=9") != 3 || !strings.Contains(out, "version=1.2.3") {
 		t.Errorf("heredoc bodies must be skipped and the real LABEL stamped:\n%s", out)
 	}
 }
