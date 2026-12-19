@@ -86,6 +86,13 @@ Add to this as you go; revisit collectively rather than litigating each one in i
   Costs one `git ls-remote` per push URL per run.
   **Not covered**: only the latest reachable tag is checked, so an unpublished tag older than that stays local; `push-remote: ""` checks nothing.
 
+- **D-026 — Keep shelling out to `git` for v1; no go-git.**
+  ROADMAP M1 deferred this until ~10 git calls per invocation. `hanko version` is there now: one `gitinfo.Read` pass spawns exactly 10 git processes (`rev-parse` ×5, `describe`, `rev-list --count`, `status --porcelain`, `log -1`, `log <tag>..HEAD`), and nothing else in the command calls git.
+  Cost: `just bench` on the 10k-commit synthetic repo gives 46.8ms median and 52–54ms p95 per whole run, spawns included (3×200 runs, AMD Ryzen 7 8840HS under WSL2, 2026-12-19), about half the M7 budget of < 100ms.
+  **Why not go-git.** It would add a large dependency tree to a tool with three direct dependencies (cobra, yaml.v3, xdg), plus a second git implementation whose behaviour on shallow clones, linked worktrees and in-progress operations would need re-verifying against real git. That buys nothing measurable at these numbers.
+  Already cached in-process: `Read` collects the `<tag>..HEAD` commits for the bump strategy in the same pass, so no caller re-runs git for them.
+  Revisit only if `just bench` shows the budget at risk.
+
 - **D-009 — Hardcode main/master as the only mainline branches. No `--default-branch` flag.**
   Org policy: `main` is the canonical name; `master` is kept for legacy.
   Anything else (`develop`, `trunk`, …) is outside hanko's convention and gets feature-branch treatment.

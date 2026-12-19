@@ -62,12 +62,12 @@ Compute a meaningful SemVer from tags + commit count + branch.
 - [x] Unit tests with table-driven fixtures (small temp repos via `git init`).
 - [x] **Pulled forward from M4:** `--format gha` emits the cicd resolve-version contract shape directly to `$GITHUB_OUTPUT`.
 
-### Decisions to make in M1
+### Decisions made in M1
 
-- **go-git or shell out?**
-  Skeleton shells out for portability.
-  Reassess once we have ~10 git calls per invocation.
-  Likely keep shelling out for v1 and cache results in-process.
+- **Resolved: keep shelling out to `git` for v1 (D-026).**
+  The reassess-at-~10-calls threshold has been reached: one `hanko version` run spawns exactly 10 git processes, all in a single `gitinfo.Read` pass (`GIT_TRACE` count, 2026-12-19).
+  Cost is well inside the M7 budget: `just bench` measures 46.8ms median, 52–54ms p95 for a whole run on the 10k-commit synthetic repo, against the < 100ms target.
+  go-git stays off the table until a measured latency problem shows up.
 - **Config file format.**
   `.hanko.yaml` at repo root, optional, with branch policy overrides.
   Keep field names borrowed from GitVersion (`branches.*.label`, `branches.*.increment`); `mode` was later dropped (D-013).
@@ -263,7 +263,9 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 - [x] Cross-platform CI: full `go test ./...` (smoke included) on `linux/x86_64` (Nix job), plus `linux/arm64`, `darwin/arm64` and `windows/x86_64` via `actions/setup-go` with no Nix.
   Tests that fake a failing git use a copy of the test binary as the shim rather than a `#!/bin/sh` script, which Windows can't find on PATH.
 - [x] Golangci-lint clean (0 issues across `./...`); wired as `checks.golangci-lint` so it runs under `nix flake check`.
-- [x] Coverage > 70% on `internal/version` (currently 82.4%); every `internal/*` package above 70% (`internal/logging` at 100%).
+- [x] Coverage > 70% on `internal/version` (74.2%, down from 82.4%); every tested `internal/*` package above 70%: `bump` 100%, `config` 85.7%, `gitinfo` 91.5%, `gittag` 82.9%, `logging` 100%, `stamper` 93.9% (`go test -cover ./...`, 2026-12-19).
+  Below 70%: `internal/testrepo` at 0.0%, a test-only fixture helper with no tests of its own.
+  `cmd` (14.3%) is outside `internal/*`; `test/smoke` exercises it through the re-exec'd binary, which `-cover` doesn't count.
 - [x] **Smoke-test reorg.**
   `test/smoke/smoke.sh` (~880 lines, ~130 assertions) migrated to `go test ./test/smoke/...`, one `Test*` per section, parallel across repos.
   The test binary re-execs itself as hanko, so plain `go test ./...` covers smoke with no prior build — the precondition for a non-Nix Windows job.
