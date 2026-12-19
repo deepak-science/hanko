@@ -1,7 +1,6 @@
 // Package gitinfo extracts the bits of git state the version engine needs.
 //
-// Skeleton: shells out to `git`. A future milestone may switch to go-git for
-// in-process operation; see ROADMAP.md M1.
+// Shells out to `git`; go-git was considered and rejected for v1 (D-026).
 package gitinfo
 
 import (

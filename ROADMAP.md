@@ -66,7 +66,7 @@ Compute a meaningful SemVer from tags + commit count + branch.
 
 - **Resolved: keep shelling out to `git` for v1 (D-026).**
   The reassess-at-~10-calls threshold has been reached: one `hanko version` run spawns exactly 10 git processes, all in a single `gitinfo.Read` pass (`GIT_TRACE` count, 2026-12-19).
-  Cost is well inside the M7 budget: `just bench` measures 46.8ms median, 52–54ms p95 for a whole run on the 10k-commit synthetic repo, against the < 100ms target.
+  Cost is well inside the M7 budget: `just bench` measures 46–51ms median and 52–83ms p95 per whole run (per-pass ranges over nine passes; see M7) on the 10k-commit synthetic repo, against the < 100ms target.
   go-git stays off the table until a measured latency problem shows up.
 - **Config file format.**
   `.hanko.yaml` at repo root, optional, with branch policy overrides.
@@ -285,7 +285,7 @@ Asking the user to run two tools to answer one question is poor ergonomics.
   `TestOutputFieldNamesFrozen` pins the `--format json` and `--format gha` field names; README "Output stability" states the promise.
 - `hanko version` cold-start latency < 100ms on a 10k-commit repo.
   `just bench` (`test/perf`) measures it; no CI assertion, since shared runners are too noisy.
-  _Measured: 46–51ms median, 53–83ms p95 over six 200-run passes (nix-built binary, 10k commits, 4 tags, AMD Ryzen 7 8840HS under WSL2, 2026-12-19)._
+  _Measured: 46–51ms median, 52–83ms p95 (each the range of per-pass values) over nine 200-run passes: six with the nix-built binary, three with the re-exec'd test binary (plain `just bench`; per-pass medians 46.8ms, p95 52.0–54.3ms). 10k commits, 4 tags, AMD Ryzen 7 8840HS under WSL2, 2026-12-19._
 - [x] README has a 30-second quickstart and a side-by-side comparison with GitVersion.
 - Tagged `v1.0.0`.
   Released as a static binary on GitHub Releases plus a Nix package in this flake.
