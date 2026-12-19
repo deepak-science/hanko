@@ -197,6 +197,59 @@ func TestDockerfile_skipsHeredocBodies(t *testing.T) {
 	}
 }
 
+const allLabels = "LABEL org.opencontainers.image.version=OLD org.opencontainers.image.revision=x org.opencontainers.image.created=y\n"
+
+// `<<WORD` inside quotes or arithmetic isn't a heredoc opener; mistaking it for one used to hide every later LABEL.
+func TestDockerfile_notHeredocs(t *testing.T) {
+	for name, run := range map[string]string{
+		"single-quoted": `RUN sed -i 's/<<VERSION>>/1/' f`,
+		"double-quoted": `RUN echo "<<EOF"`,
+		"arithmetic":    `RUN echo $((1<<SHIFT))`,
+		"glued":         `RUN cat<<EOF`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, _ := stampDocker(t, "FROM a\n"+run+"\n"+allLabels, nil)
+			if !strings.Contains(out, "version=1.2.3") {
+				t.Errorf("LABEL after %q not stamped:\n%s", run, out)
+			}
+		})
+	}
+}
+
+// The reviewer's probe: a false heredoc between stages left the final stage stale with no error.
+func TestDockerfile_falseHeredocBetweenStages(t *testing.T) {
+	in := "FROM a\n" + strings.Replace(allLabels, "OLD", "1", 1) + "RUN sed -i 's/<<VERSION>>/1/' f\nFROM b\n" + allLabels
+	stampDockerErr(t, in, nil, "different values", "lines 2 and 5")
+	in = "FROM a\n" + allLabels + "RUN sed -i 's/<<VERSION>>/1/' f\nFROM b\n" + allLabels
+	out, _ := stampDocker(t, in, nil)
+	if strings.Count(out, "version=1.2.3") != 2 {
+		t.Errorf("both stages should be stamped:\n%s", out)
+	}
+}
+
+func TestDockerfile_quotedAndDashHeredocs(t *testing.T) {
+	in := "FROM a\nCOPY <<\"CONF\" /etc/x\nLABEL org.opencontainers.image.version=9\nCONF\n" +
+		"RUN <<-EOF\n\tLABEL org.opencontainers.image.version=9\n\tEOF\n" + allLabels
+	out, _ := stampDocker(t, in, nil)
+	if strings.Count(out, "version=9") != 2 || !strings.Contains(out, "version=1.2.3") {
+		t.Errorf("heredoc bodies must be skipped and the real LABEL stamped:\n%s", out)
+	}
+}
+
+func TestDockerfile_unterminatedHeredoc(t *testing.T) {
+	stampDockerErr(t, "FROM a\n"+allLabels+"RUN <<EOF\necho hi\n", nil, "line 3", "unterminated heredoc <<EOF")
+}
+
+// ONBUILD LABEL copies join the duplicate check rather than being left stale.
+func TestDockerfile_onbuildLabel(t *testing.T) {
+	in := "FROM a\n" + allLabels + "onbuild LABEL org.opencontainers.image.version=OLD\n"
+	out, _ := stampDocker(t, in, nil)
+	if !strings.Contains(out, "onbuild LABEL org.opencontainers.image.version=1.2.3\n") {
+		t.Errorf("ONBUILD LABEL not stamped:\n%s", out)
+	}
+	stampDockerErr(t, "FROM a\n"+allLabels+"ONBUILD LABEL org.opencontainers.image.version=OTHER\n", nil, "different values", "lines 2 and 3")
+}
+
 // A RUN continuation line starting with "label" is part of the RUN, not an instruction.
 func TestDockerfile_continuationOfOtherInstruction(t *testing.T) {
 	in := "RUN echo \\\n  label org.opencontainers.image.version=9\n" +

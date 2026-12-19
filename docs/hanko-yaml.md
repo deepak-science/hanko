@@ -182,11 +182,12 @@ LABEL org.opencontainers.image.version="0.0.0" \
       org.opencontainers.image.created=unset
 ```
 
-What it handles: single- and multi-line `LABEL` (escape continuations, with comment and blank lines inside them), several pairs per line, quoted keys, double-, single- or un-quoted values (the quote style is kept, and switched to double quotes when the new value needs them), lowercase `label`, the `# escape=` directive, CRLF files, and heredoc bodies (skipped, never edited).
-A label repeated across `LABEL` lines or stages is rewritten everywhere if all copies agree and refused if they differ (the D-015 rule).
+What it handles: single- and multi-line `LABEL` (escape continuations, with comment and blank lines inside them), several pairs per line, quoted keys, double-, single- or un-quoted values (the quote style is kept, and switched to double quotes when the new value needs them), lowercase `label`, `ONBUILD LABEL`, the `# escape=` directive, CRLF files, and heredoc bodies (skipped, never edited).
+As in BuildKit, only an unquoted word starting with `<<` in `RUN` / `COPY` / `ADD` opens a heredoc; one whose terminator never comes is an error.
+A label repeated across `LABEL` lines, `ONBUILD LABEL`s or stages is rewritten everywhere if all copies agree and refused if they differ (the D-015 rule).
 What it refuses: the legacy `LABEL key value` form, a value that references a build variable (`$VERSION`, which hanko won't replace with a literal), and a value split across lines.
 
-**Build-time, not release-time** (D-026).
+**Build-time, not release-time** (D-028).
 `revision` and `created` name the commit being built, which a commit can't contain, so `hanko seal` skips `dockerfile-labels` targets and says so.
 Run `hanko stamp dockerfile-labels` in the build job before `docker build`, and discard the edit with the build directory.
 
@@ -290,7 +291,7 @@ pre-commit command args.
 1. **Pre-flight**.
    Refuse if the worktree is dirty (the seal is meant to be atomic; pre-existing dirt would get folded into the release commit).
    Refuse if `refuse-prerelease: true` and the computed version is a pre-release.
-2. **Stamp** all declared targets, except build-time `dockerfile-labels` ones (D-026).
+2. **Stamp** all declared targets, except build-time `dockerfile-labels` ones (D-028).
 3. **Run hooks** from `pre-commit:` in declared order, in the repo root.
    Each command sees the post-stamp worktree.
    Any stdout is forwarded.

@@ -53,7 +53,10 @@ func stampDockerfileLabels(content []byte, static map[string]string, v Values) (
 
 	lines := strings.Split(string(content), "\n")
 	esc := dockerfileEscape(lines)
-	pairs := scanDockerfileLabels(lines, esc)
+	pairs, err := scanDockerfileLabels(lines, esc)
+	if err != nil {
+		return nil, "", err
+	}
 
 	var missing, changes []string
 	var edits []labelEdit
@@ -134,13 +137,13 @@ func dockerfileEscape(lines []string) byte {
 	return '\\'
 }
 
-// heredocRE finds heredoc openers (`<<EOF`, `<<-"EOF"`) in RUN/COPY/ADD.
-var heredocRE = regexp.MustCompile(`<<(-?)["']?([A-Za-z_][A-Za-z0-9_]*)["']?`)
+// heredocWordRE is BuildKit's heredoc-opener rule, applied to one whole unquoted word (`<<EOF`, `<<-"EOF"`).
+var heredocWordRE = regexp.MustCompile(`^<<(-?)([^<]*)$`)
 
 type textPos struct{ line, col int }
 
-// scanDockerfileLabels walks the instructions and returns every key=value pair inside a LABEL.
-func scanDockerfileLabels(lines []string, esc byte) []labelPair {
+// scanDockerfileLabels walks the instructions and returns every key=value pair inside a LABEL (or ONBUILD LABEL).
+func scanDockerfileLabels(lines []string, esc byte) ([]labelPair, error) {
 	var pairs []labelPair
 	for i := 0; i < len(lines); {
 		trim := strings.TrimSpace(lines[i])
@@ -174,48 +177,64 @@ func scanDockerfileLabels(lines []string, esc byte) []labelPair {
 			}
 		}
 
-		k := 0
-		for k < len(text) && isBlank(text[k]) {
-			k++
+		words := splitWords(text, esc)
+		// ONBUILD wraps another instruction; its LABEL copies join the same duplicate check as plain ones.
+		if len(words) > 1 && strings.EqualFold(words[0].str(text), "ONBUILD") {
+			words = words[1:]
 		}
-		kwStart := k
-		for k < len(text) && !isBlank(text[k]) {
-			k++
-		}
-		keyword := strings.ToUpper(string(text[kwStart:k]))
-		switch keyword {
-		case "LABEL":
-			pairs = append(pairs, labelPairs(text, pos, k, esc)...)
-		case "RUN", "COPY", "ADD":
-			j = skipHeredocs(lines, j, string(text))
+		if len(words) > 0 {
+			switch strings.ToUpper(words[0].str(text)) {
+			case "LABEL":
+				pairs = append(pairs, labelPairs(text, pos, words[1:], esc)...)
+			case "RUN", "COPY", "ADD":
+				var err error
+				if j, err = skipHeredocs(lines, j, text, pos, words[1:], esc); err != nil {
+					return nil, err
+				}
+			}
 		}
 		i = j
 	}
-	return pairs
+	return pairs, nil
 }
 
-// skipHeredocs returns the line after the bodies of any heredocs opened in instruction, starting at line `from`.
-func skipHeredocs(lines []string, from int, instruction string) int {
-	for _, m := range heredocRE.FindAllStringSubmatch(instruction, -1) {
-		for from < len(lines) {
+// skipHeredocs returns the line after the bodies of the heredocs opened by the instruction's words, starting at line `from`.
+// Like BuildKit, only an unquoted word starting with `<<` opens one, so `'s/<<X>>/y/'` or `$((1<<N))` don't.
+func skipHeredocs(lines []string, from int, text []byte, pos []textPos, words []word, esc byte) (int, error) {
+	for _, w := range words {
+		m := heredocWordRE.FindStringSubmatch(w.str(text))
+		if m == nil {
+			continue
+		}
+		name, _ := decodeWord(m[2], esc)
+		if name == "" {
+			continue
+		}
+		found := false
+		for from < len(lines) && !found {
 			l := strings.TrimRight(lines[from], "\r")
 			if m[1] == "-" {
 				l = strings.TrimLeft(l, "\t")
 			}
 			from++
-			if l == m[2] {
-				break
-			}
+			found = l == name
+		}
+		if !found {
+			return 0, fmt.Errorf("dockerfile-labels engine: line %d: unterminated heredoc <<%s", pos[w.start].line+1, name)
 		}
 	}
-	return from
+	return from, nil
 }
 
-// labelPairs tokenizes a LABEL instruction's arguments (text[from:]) into key=value pairs.
-func labelPairs(text []byte, pos []textPos, from int, esc byte) []labelPair {
-	type word struct{ start, end, eq int }
+// word is one whitespace-separated Dockerfile word, as byte offsets into the joined instruction text; eq is its first unquoted `=` (or -1).
+type word struct{ start, end, eq int }
+
+func (w word) str(text []byte) string { return string(text[w.start:w.end]) }
+
+// splitWords splits an instruction's joined text on unquoted, unescaped whitespace.
+func splitWords(text []byte, esc byte) []word {
 	var words []word
-	k := from
+	k := 0
 	for k < len(text) {
 		for k < len(text) && isBlank(text[k]) {
 			k++
@@ -254,7 +273,11 @@ func labelPairs(text []byte, pos []textPos, from int, esc byte) []labelPair {
 		w.end = k
 		words = append(words, w)
 	}
+	return words
+}
 
+// labelPairs turns a LABEL instruction's argument words into key=value pairs.
+func labelPairs(text []byte, pos []textPos, words []word, esc byte) []labelPair {
 	var pairs []labelPair
 	for idx, w := range words {
 		if w.eq < 0 {

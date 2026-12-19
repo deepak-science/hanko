@@ -127,7 +127,7 @@ Two subcommands, deliberately split so each composes independently:
 - [x] Patch-shaped Dockerfile LABEL engine (`format: dockerfile-labels` as a `stamp-targets:` format that rewrites existing `LABEL org.opencontainers.image.*` lines in a Dockerfile in place).
   Always writes `version`, `revision`, `created`; `source` / `title` from the target's `labels:`.
   Edits existing labels only (missing → error); handles multi-line `LABEL`, quoting, `# escape=`, heredocs; refuses legacy form and `$VAR` values.
-  Build-time target: `seal` skips it because the release commit can't record its own SHA (D-026).
+  Build-time target: `seal` skips it because the release commit can't record its own SHA (D-028).
   `hanko stamp --dry-run` now prints a unified diff per target.
 - [ ] Image-mutation mode (call `docker buildx imagetools` to attach labels to an already-built image).
   Deferred — the build-time emitter covers the primary use.

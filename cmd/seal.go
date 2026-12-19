@@ -219,7 +219,7 @@ Resolve version, stamp repo, commit changes and atomically tag-and-push.
 
 		// Apply declarative stamp-targets (if any) before user hooks.
 		// Stamper failures abort the seal with the worktree untouched.
-		// Targets that record HEAD's identity (dockerfile-labels) are skipped: the release commit can't contain its own SHA (D-026).
+		// Targets that record HEAD's identity (dockerfile-labels) are skipped: the release commit can't contain its own SHA (D-028).
 		var sealTargets []config.StampTarget
 		for _, t := range cfg.StampTargets {
 			if stamper.FormatRecordsCommit(t.Format) {
