@@ -6,6 +6,45 @@
 It is intended as a more specific, single-static-binary replacement for [GitVersion](https://github.com/GitTools/GitVersion).
 Coming from GitVersion? [`docs/migrating.md`](./docs/migrating.md) maps its config keys and output variables to hanko's and lists where the computed versions differ.
 
+## Quickstart
+
+In any git repo with full history (no shallow clone), no config file needed:
+
+```sh
+curl -fsSL https://github.com/dmallubhotla/hanko/releases/latest/download/install.sh | bash
+
+hanko version                    # 1.2.4 (latest tag v1.2.3, three fix: commits on main)
+hanko version --format full      # 1.2.4+3.abc1234
+hanko version --format json      # all fields, camelCase keys
+hanko tag --dry-run              # what `hanko tag --push` would create
+```
+
+No semver tag yet? `hanko tag --initial v0.1.0` creates the first one.
+In GitHub Actions, check out with `fetch-depth: 0` and run `hanko version --format gha >> "$GITHUB_OUTPUT"`, then read `steps.<id>.outputs.full`.
+
+## hanko vs. GitVersion
+
+|                          | GitVersion                                                    | hanko                                                                         |
+| ------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Runtime                  | .NET tool, Docker image or GitHub Action                       | One static Go binary that shells out to `git`                                 |
+| Config                   | `GitVersion.yml`; behaviour depends on `mode` / `deployment-mode`, whose meaning changed between v5 and v6 | Optional `.hanko.yaml`; no modes, one fixed policy set (mainline, `release/X.Y`, `hotfix/*`, everything else) |
+| Base version             | Merge-history walk, version strategies, `next-version`         | Nearest reachable tag (`git describe`), nothing else                          |
+| Bump direction           | `+semver: minor` commit messages, branch `increment`           | Conventional Commits (`feat:`, `fix:`, `feat!:`) by default, or the branch `increment` with `bump-strategy: fixed` |
+| Commits since tag        | In the pre-release number or build metadata, depending on mode | Always build metadata only: `1.2.4+5.abc1234`                                 |
+| CI detection             | Reads build-server variables                                   | None: the branch comes from `git` alone (D-007)                               |
+| GitHub Actions outputs   | PascalCase variables (`semVer`, `fullSemVer`, …)               | `--format gha`: frozen dashed names (`full`, `major-minor`, `short-sha`, …)    |
+| Creates tags             | No                                                            | `hanko tag [--push]`                                                          |
+| Stamps files             | .NET assembly info and project files                           | `pyproject.toml`, `package.json`, `Cargo.toml`, `Chart.yaml`, `flake.nix`, `VERSION` (`hanko stamp`) |
+| Docker / Go build args   | No                                                            | `version docker tags`, `version docker labels`, `version go-ldflags`          |
+| Release commit + tag     | No                                                            | `hanko seal`                                                                  |
+
+The output-variable and config-key mapping, and the cases where the two compute different versions, are in [`docs/migrating.md`](./docs/migrating.md).
+
+## Output stability
+
+The JSON keys of `hanko version --format json` and the field names of `--format gha` (D-006) are frozen: new fields may be added, but renaming or removing one needs a new major version.
+`TestOutputFieldNamesFrozen` in `internal/version` and the `format gha` smoke test fail if either set changes.
+
 ## Philosophy
 
 Hanko has **three primitives** and **one ritual** that composes them:

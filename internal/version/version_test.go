@@ -1,9 +1,12 @@
 package version
 
 import (
+	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/dmallubhotla/hanko/internal/config"
@@ -315,5 +318,36 @@ func TestAsDotenv_sourceRoundTrip(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
 			t.Fatalf("branch %q: sourcing executed embedded command", branch)
 		}
+	}
+}
+
+// Field names of `--format json` and `--format gha` are a frozen output contract (D-006, ROADMAP M7).
+// Adding a field means appending it here; renaming or removing one needs a v2.
+func TestOutputFieldNamesFrozen(t *testing.T) {
+	v := Version{
+		Major: 1, Minor: 2, Patch: 3, PreRelease: "rc.1", BuildMetadata: "4.abc1234",
+		SemVer: "1.2.3-rc.1", FullSemVer: "1.2.3-rc.1+4.abc1234",
+		BranchName: "main", Sha: "abc1234def", ShortSha: "abc1234", CommitDate: "2026-12-19T00:00:00Z",
+		IsPreRelease: true, AtReleaseTag: true,
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON := []string{
+		"branchName", "buildMetadata", "commitDate", "fullSemVer", "isPreRelease",
+		"major", "minor", "patch", "preRelease", "semVer", "sha", "shortSha",
+	}
+	if got := slices.Sorted(maps.Keys(obj)); !slices.Equal(got, wantJSON) {
+		t.Errorf("--format json keys = %v, want %v", got, wantJSON)
+	}
+
+	wantGHA := []string{"branch", "full", "is-prerelease", "major", "major-minor", "minor", "patch", "short-sha"}
+	if got := slices.Sorted(maps.Keys(v.AsGHA())); !slices.Equal(got, wantGHA) {
+		t.Errorf("--format gha keys = %v, want %v", got, wantGHA)
 	}
 }
