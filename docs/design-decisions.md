@@ -178,7 +178,16 @@ Add to this as you go; revisit collectively rather than litigating each one in i
   We don't know the project's source URL or human-friendly title from git alone, and guessing produces garbage (`origin/.../...` vs `github.com/...` etc.).
   Callers either pass them or accept their absence in the labels.
 - **`version go-ldflags` stamps three fixed vars** (`version`, `commit`, `date`) on a configurable package.
-  Repeatable `--var name=value` is a candidate for later but YAGNI for now — three named fields cover the ~100% case.
+- **D-026 — `go-ldflags --var name=value` is validated, quoted, and order-independent.**
+  Extras land on the same `--package` as the built-ins; `name` must be a Go identifier (not a keyword), since `-X` silently ignores a symbol that doesn't exist and a typo'd name would ship an unstamped binary without complaint.
+  No qualified `pkg.name` form: one package per invocation keeps "where did this land" answerable, and nothing needs cross-package stamping yet.
+  Duplicates are an error, including reuse of a built-in (`--var version=…`): the linker takes the last `-X` for a symbol, so a repeat is always either a mistake or a silent override of hanko's computed value.
+  Values are literal (everything after the first `=`, so `a=b` stays intact); no `{semver}`-style template expansion — the shell already composes values at the call site, which D-018 wants visible anyway.
+  Quoting targets the go command's `-ldflags` splitter (`cmd/internal/quoted.Split`), not a shell: `$(…)` inside double quotes is not re-split by the shell, so what matters is that go splits the line back into `-X` / `pkg.name=value` pairs.
+  That splitter has no escapes — a field that *starts* with `'` or `"` runs to the matching quote — so a field with spaces or tabs is wrapped in whichever quote it doesn't contain, and one containing whitespace plus both quote kinds (or any control character, newline included) is refused rather than emitted mangled.
+  The flag is `StringArray`, not `StringSlice`, so commas in values survive.
+  Output: built-ins in fixed order, then extras sorted by name, so the same set of flags gives byte-identical ldflags whatever order a build script lists them in.
+  `hanko.lib.mkGoLdflags` (nix) is unchanged — it returns a list, so it has no quoting problem of its own, and no consumer has asked for extras there.
 - **Recurring test trap (worth its own callout):** `git describe` and `git rev-list --count <tag>..HEAD` are *reachable*-only.
   A feature branch sees its parent's commits in the count.
   Don't write test expectations that imagine branch-local commit counts; verify with `git rev-list --count` against the same setup.

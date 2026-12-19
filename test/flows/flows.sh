@@ -312,9 +312,11 @@ var (
 	version = "dev"
 	commit  = "none"
 	date    = "unknown"
+	builtBy = "nobody"
+	note    = "none"
 )
 func main() {
-	fmt.Printf("version=%s\ncommit=%s\ndate=%s\n", version, commit, date)
+	fmt.Printf("version=%s\ncommit=%s\ndate=%s\nbuiltBy=%s\nnote=%s\n", version, commit, date, builtBy, note)
 }
 EOF
 
@@ -349,13 +351,16 @@ commit "$repo" "post-tag-3"
 expected_semver="1.1.1"
 assert_eq "version on this multi-tag repo" "$expected_semver" "$("$HANKO" --repo "$repo" version)"
 
-# 1. Go ldflags — build the binary and check it embeds the right strings.
-ldflags=$("$HANKO" --repo "$repo" version go-ldflags)
+# 1. Go ldflags — build the binary and check it embeds the right strings,
+# including --var extras whose values need -ldflags quoting.
+ldflags=$("$HANKO" --repo "$repo" version go-ldflags --var "builtBy=ci runner 7" --var "note=it's here")
 (cd "$repo" && go build -ldflags "$ldflags" -o "$repo/demo" .)
 embedded=$("$repo/demo")
 assert_contains "embedded version=$expected_semver" "version=$expected_semver" "$embedded"
 assert_contains "embedded commit=full sha" "commit=$(git -C "$repo" rev-parse HEAD)" "$embedded"
 assert_contains "embedded date=commit date" "date=2026-01-01T00:00:00" "$embedded"
+assert_contains "embedded --var with spaces" "builtBy=ci runner 7" "$embedded"
+assert_contains "embedded --var with a quote and spaces" "note=it's here" "$embedded"
 
 # 2. Docker tags — untagged mainline gets only its branch-sha ref; the tag-push checkout gets the fan-out.
 out=$("$HANKO" --repo "$repo" version docker tags --latest-on-release-tag ghcr.io/example/demo)
