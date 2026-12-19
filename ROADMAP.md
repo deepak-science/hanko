@@ -64,7 +64,7 @@ Compute a meaningful SemVer from tags + commit count + branch.
 
 ### Decisions made in M1
 
-- **Resolved: keep shelling out to `git` for v1 (D-026).**
+- **Resolved: keep shelling out to `git` for v1 (D-027).**
   The reassess-at-~10-calls threshold has been reached: one `hanko version` run spawns exactly 10 git processes, all in a single `gitinfo.Read` pass (`GIT_TRACE` count, 2026-12-19).
   Cost is well inside the M7 budget: `just bench` measures 46–51ms median and 52–83ms p95 per whole run (per-pass ranges over nine passes; see M7) on the 10k-commit synthetic repo, against the < 100ms target.
   go-git stays off the table until a measured latency problem shows up.

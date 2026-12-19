@@ -1,6 +1,6 @@
 // Package gitinfo extracts the bits of git state the version engine needs.
 //
-// Shells out to `git`; go-git was considered and rejected for v1 (D-026).
+// Shells out to `git`; go-git was considered and rejected for v1 (D-027).
 package gitinfo
 
 import (
