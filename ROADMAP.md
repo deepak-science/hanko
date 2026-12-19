@@ -278,12 +278,13 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 
 - All M0–M6 items shipped.
 - Used in production CI by at least 3 internal repos.
-- Output stability promise: SemVer fields and JSON shape are frozen.
+- [x] Output stability promise: SemVer fields and JSON shape are frozen.
   New fields are additive; renames / removals require a v2.
+  `TestOutputFieldNamesFrozen` pins the `--format json` and `--format gha` field names; README "Output stability" states the promise.
 - `hanko version` cold-start latency < 100ms on a 10k-commit repo.
   `just bench` (`test/perf`) measures it; no CI assertion, since shared runners are too noisy.
   _Measured: 46–51ms median, 53–83ms p95 over six 200-run passes (nix-built binary, 10k commits, 4 tags, AMD Ryzen 7 8840HS under WSL2, 2026-12-19)._
-- README has a 30-second quickstart and a side-by-side comparison with GitVersion.
+- [x] README has a 30-second quickstart and a side-by-side comparison with GitVersion.
 - Tagged `v1.0.0`.
   Released as a static binary on GitHub Releases plus a Nix package in this flake.
 
