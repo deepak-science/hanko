@@ -5,6 +5,11 @@ import (
 	"testing"
 )
 
+// stampV drives Stamp for the engines that only write the version.
+func stampV(format string, content []byte, keys []string, version string) ([]byte, string, error) {
+	return Stamp(Target{Format: format, Keys: keys}, content, Values{Version: version})
+}
+
 func TestStamp_nixSingleKey(t *testing.T) {
 	in := `{
   packages.default = mkDerivation {
@@ -12,7 +17,7 @@ func TestStamp_nixSingleKey(t *testing.T) {
   };
 }
 `
-	out, desc, err := Stamp("nix", []byte(in), []string{"version"}, "1.0.0")
+	out, desc, err := stampV("nix", []byte(in), []string{"version"}, "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +35,7 @@ name: demo
 version: 0.5.0
 appVersion: "0.5.0"
 `
-	out, desc, err := Stamp("yaml", []byte(in), []string{"version", "appVersion"}, "1.2.3")
+	out, desc, err := stampV("yaml", []byte(in), []string{"version", "appVersion"}, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +53,7 @@ appVersion: "0.5.0"
 
 func TestStamp_yamlRefusesMissingKey(t *testing.T) {
 	in := "apiVersion: v2\nname: demo\nversion: 0.5.0\n"
-	_, _, err := Stamp("yaml", []byte(in), []string{"version", "appVersion"}, "1.2.3")
+	_, _, err := stampV("yaml", []byte(in), []string{"version", "appVersion"}, "1.2.3")
 	if err == nil {
 		t.Fatal("expected error for missing appVersion")
 	}
@@ -66,7 +71,7 @@ description = "test"
 [project.urls]
 home = "https://example.invalid"
 `
-	out, desc, err := Stamp("toml", []byte(in), []string{"project.version"}, "9.9.9")
+	out, desc, err := stampV("toml", []byte(in), []string{"project.version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +97,7 @@ version = "0.1.0"
 [tool.poetry]
 version = "0.2.0"
 `
-	out, _, err := Stamp("toml", []byte(in), []string{"project.version"}, "9.9.9")
+	out, _, err := stampV("toml", []byte(in), []string{"project.version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +117,7 @@ func TestStamp_tomlTopLevelKey(t *testing.T) {
 	in := `version = "0.1.0"
 edition = "2021"
 `
-	out, _, err := Stamp("toml", []byte(in), []string{"version"}, "9.9.9")
+	out, _, err := stampV("toml", []byte(in), []string{"version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +133,7 @@ func TestStamp_jsonSingleKey(t *testing.T) {
   "description": "test"
 }
 `
-	out, desc, err := Stamp("json", []byte(in), []string{"version"}, "1.0.0")
+	out, desc, err := stampV("json", []byte(in), []string{"version"}, "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +150,7 @@ func TestStamp_jsonRefusesMissingKey(t *testing.T) {
   "name": "demo"
 }
 `
-	_, _, err := Stamp("json", []byte(in), []string{"version"}, "1.0.0")
+	_, _, err := stampV("json", []byte(in), []string{"version"}, "1.0.0")
 	if err == nil {
 		t.Fatal("expected error for missing version key")
 	}
@@ -153,7 +158,7 @@ func TestStamp_jsonRefusesMissingKey(t *testing.T) {
 
 func TestStamp_plainOverwritesEntireFile(t *testing.T) {
 	in := "0.1.0\n"
-	out, desc, err := Stamp("plain", []byte(in), nil, "1.2.3")
+	out, desc, err := stampV("plain", []byte(in), nil, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +172,7 @@ func TestStamp_plainOverwritesEntireFile(t *testing.T) {
 
 func TestStamp_plainHandlesMissingNewline(t *testing.T) {
 	in := "0.1.0"
-	out, _, err := Stamp("plain", []byte(in), nil, "1.2.3")
+	out, _, err := stampV("plain", []byte(in), nil, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +182,7 @@ func TestStamp_plainHandlesMissingNewline(t *testing.T) {
 }
 
 func TestStamp_unknownFormat(t *testing.T) {
-	_, _, err := Stamp("xml", []byte("<v>0.1.0</v>"), []string{"v"}, "1.0.0")
+	_, _, err := stampV("xml", []byte("<v>0.1.0</v>"), []string{"v"}, "1.0.0")
 	if err == nil {
 		t.Fatal("expected error for unknown format")
 	}
@@ -193,7 +198,7 @@ func TestStamp_nixDivergentValuesRefused(t *testing.T) {
   b = mkDerivation { version = "0.2.0"; };
 }
 `
-	_, _, err := Stamp("nix", []byte(in), []string{"version"}, "9.9.9")
+	_, _, err := stampV("nix", []byte(in), []string{"version"}, "9.9.9")
 	if err == nil {
 		t.Fatal("expected error for divergent versions")
 	}
@@ -205,7 +210,7 @@ name: demo
 version: 0.0.0
 appVersion: "0.0.0"
 `
-	out, desc, err := Stamp("helm", []byte(in), nil, "1.2.3")
+	out, desc, err := stampV("helm", []byte(in), nil, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +236,7 @@ name: demo
 version: 0.0.0
 appVersion: 0.0.0
 `
-	out, _, err := Stamp("helm", []byte(in), nil, "1.2.3")
+	out, _, err := stampV("helm", []byte(in), nil, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +257,7 @@ name: demo
 version: 0.5.0  # also bumped
 type: application
 `
-	out, _, err := Stamp("helm", []byte(in), nil, "9.9.9")
+	out, _, err := stampV("helm", []byte(in), nil, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +275,7 @@ type: application
 
 func TestStamp_helmIdempotent(t *testing.T) {
 	in := "apiVersion: v2\nversion: 1.2.3\nappVersion: \"1.2.3\"\n"
-	out, _, err := Stamp("helm", []byte(in), nil, "1.2.3")
+	out, _, err := stampV("helm", []byte(in), nil, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +291,7 @@ func TestStamp_helmRefusesMissingKey(t *testing.T) {
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := Stamp("helm", []byte(in), nil, "1.0.0")
+			_, _, err := stampV("helm", []byte(in), nil, "1.0.0")
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
@@ -314,7 +319,7 @@ func TestStamp_goConstBasic(t *testing.T) {
 
 const Version = "0.1.0"
 `
-	out, desc, err := Stamp("go", []byte(in), []string{"Version"}, "1.2.3")
+	out, desc, err := stampV("go", []byte(in), []string{"Version"}, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +336,7 @@ func TestStamp_goVarDeclaration(t *testing.T) {
 
 var Version = "0.1.0"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "2.0.0")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "2.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +350,7 @@ func TestStamp_goTypedConst(t *testing.T) {
 
 const Version string = "0.1.0"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "3.0.0")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "3.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +364,7 @@ func TestStamp_goTypedVar(t *testing.T) {
 
 var Version string = "0.1.0"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "3.0.0")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "3.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +381,7 @@ func TestStamp_goHubcapStyle(t *testing.T) {
 // Advertised as the MCP server's Implementation.Version.
 const Version = "0.1.0"
 `
-	out, desc, err := Stamp("go", []byte(in), []string{"Version"}, "0.2.0")
+	out, desc, err := stampV("go", []byte(in), []string{"Version"}, "0.2.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +405,7 @@ func TestStamp_goPreservesTrailingComment(t *testing.T) {
 
 const Version = "0.1.0" // set by hanko stamp
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "9.9.9")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +420,7 @@ func TestStamp_goIdempotent(t *testing.T) {
 
 const Version = "1.2.3"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "1.2.3")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +434,7 @@ func TestStamp_goRefusesMissingKey(t *testing.T) {
 
 const AppVersion = "0.1.0"
 `
-	_, _, err := Stamp("go", []byte(in), []string{"Version"}, "1.0.0")
+	_, _, err := stampV("go", []byte(in), []string{"Version"}, "1.0.0")
 	if err == nil {
 		t.Fatal("expected error for missing Version declaration")
 	}
@@ -445,7 +450,7 @@ func TestStamp_goDifferentKeyNotTouched(t *testing.T) {
 const AppVersion = "0.1.0"
 const Version = "0.1.0"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "9.9.9")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +470,7 @@ func TestStamp_goSuffixedNameNotTouched(t *testing.T) {
 const VersionBeta = "0.1.0-beta"
 const Version = "0.1.0"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "9.9.9")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +490,7 @@ func TestStamp_goCommentedOutDeclarationNotTouched(t *testing.T) {
 // const Version = "0.0.0"
 const Version = "0.1.0"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "9.9.9")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +513,7 @@ const Version = "0.1.0"
 // second copy in generated block
 const Version = "0.1.0"
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "9.9.9")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +534,7 @@ func TestStamp_goDivergentDuplicatesRefused(t *testing.T) {
 const Version = "0.1.0"
 const Version = "0.2.0"
 `
-	_, _, err := Stamp("go", []byte(in), []string{"Version"}, "9.9.9")
+	_, _, err := stampV("go", []byte(in), []string{"Version"}, "9.9.9")
 	if err == nil {
 		t.Fatal("expected error for divergent duplicate declarations")
 	}
@@ -548,7 +553,7 @@ func TestStamp_goMultipleKeys(t *testing.T) {
 const Version = "0.1.0"
 const BuildDate = "2024-01-01"
 `
-	out, desc, err := Stamp("go", []byte(in), []string{"Version", "BuildDate"}, "1.0.0")
+	out, desc, err := stampV("go", []byte(in), []string{"Version", "BuildDate"}, "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +580,7 @@ func describe() string {
 	return "const Version = \"old\""
 }
 `
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "9.9.9")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -593,7 +598,7 @@ func describe() string {
 func TestStamp_goViaStampDispatch(t *testing.T) {
 	// Verify the "go" case is wired in Stamp().
 	in := "package main\n\nconst Version = \"0.0.1\"\n"
-	out, _, err := Stamp("go", []byte(in), []string{"Version"}, "1.0.0")
+	out, _, err := stampV("go", []byte(in), []string{"Version"}, "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +615,7 @@ func TestStamp_nixMultipleKeysIndependently(t *testing.T) {
   appVersion = "0.1.0";
 }
 `
-	out, _, err := Stamp("nix", []byte(in), []string{"version", "appVersion"}, "9.9.9")
+	out, _, err := stampV("nix", []byte(in), []string{"version", "appVersion"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,7 +636,7 @@ func TestStamp_nixPreservesCommentsAndOrder(t *testing.T) {
   };
 }
 `
-	out, _, err := Stamp("nix", []byte(in), []string{"version"}, "9.9.9")
+	out, _, err := stampV("nix", []byte(in), []string{"version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -661,7 +666,7 @@ func TestStamp_nixMultipleMatchingValuesAllReplaced(t *testing.T) {
   };
 }
 `
-	out, _, err := Stamp("nix", []byte(in), []string{"version"}, "9.9.9")
+	out, _, err := stampV("nix", []byte(in), []string{"version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,7 +684,7 @@ func TestStamp_nixIdempotent(t *testing.T) {
   version = "1.2.3";
 }
 `
-	out, _, err := Stamp("nix", []byte(in), []string{"version"}, "1.2.3")
+	out, _, err := stampV("nix", []byte(in), []string{"version"}, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -693,7 +698,7 @@ func TestStamp_nixErrorsIfMissing(t *testing.T) {
   pname = "demo";
 }
 `
-	_, _, err := Stamp("nix", []byte(in), []string{"version"}, "1.0.0")
+	_, _, err := stampV("nix", []byte(in), []string{"version"}, "1.0.0")
 	if err == nil {
 		t.Error("expected error when key is absent, got nil")
 	}
@@ -710,7 +715,7 @@ func TestStamp_nixSkipsNonStringValueLines(t *testing.T) {
   };
 }
 `
-	out, _, err := Stamp("nix", []byte(in), []string{"version"}, "9.9.9")
+	out, _, err := stampV("nix", []byte(in), []string{"version"}, "9.9.9")
 	if err != nil {
 		t.Fatal(err)
 	}

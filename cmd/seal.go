@@ -11,6 +11,7 @@ import (
 	"github.com/dmallubhotla/hanko/internal/config"
 	"github.com/dmallubhotla/hanko/internal/gitinfo"
 	"github.com/dmallubhotla/hanko/internal/gittag"
+	"github.com/dmallubhotla/hanko/internal/stamper"
 	"github.com/dmallubhotla/hanko/internal/version"
 	"github.com/spf13/cobra"
 )
@@ -195,7 +196,11 @@ Resolve version, stamp repo, commit changes and atomically tag-and-push.
 			fmt.Printf("  commit message: %s\n", commitMessage)
 			fmt.Printf("  stamp-targets (%d):\n", len(cfg.StampTargets))
 			for _, t := range cfg.StampTargets {
-				fmt.Printf("    - %s (%s)\n", t.Path, t.Format)
+				skip := ""
+				if stamper.FormatRecordsCommit(t.Format) {
+					skip = " — skipped, build-time target"
+				}
+				fmt.Printf("    - %s (%s)%s\n", t.Path, t.Format, skip)
 			}
 			fmt.Printf("  pre-commit hooks (%d):\n", len(cfg.Seal.PreCommit))
 			for _, h := range cfg.Seal.PreCommit {
@@ -214,8 +219,17 @@ Resolve version, stamp repo, commit changes and atomically tag-and-push.
 
 		// Apply declarative stamp-targets (if any) before user hooks.
 		// Stamper failures abort the seal with the worktree untouched.
-		if len(cfg.StampTargets) > 0 {
-			if err := applyStampTargets(cfg.StampTargets, v, false); err != nil {
+		// Targets that record HEAD's identity (dockerfile-labels) are skipped: the release commit can't contain its own SHA (D-026).
+		var sealTargets []config.StampTarget
+		for _, t := range cfg.StampTargets {
+			if stamper.FormatRecordsCommit(t.Format) {
+				fmt.Fprintf(os.Stderr, "%s (%s): skipped; build-time target, run `hanko stamp %s` before the image build\n", t.Path, t.Format, t.Format)
+				continue
+			}
+			sealTargets = append(sealTargets, t)
+		}
+		if len(sealTargets) > 0 {
+			if err := applyStampTargets(sealTargets, v, false); err != nil {
 				return fmt.Errorf("stamp-targets: %w", err)
 			}
 		}

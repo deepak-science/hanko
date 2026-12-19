@@ -15,15 +15,46 @@ import (
 	"strings"
 )
 
-// Stamp applies the engine for `format` to `content`, returning the rewritten
+// Values are what the engines may write.
+// Most engines read only Version; dockerfile-labels also writes Revision and Created.
+type Values struct {
+	Version  string // Version.SemVer
+	Revision string // full HEAD SHA
+	Created  string // HEAD committer date, RFC 3339
+}
+
+// Target is the engine-facing view of one `stamp-targets:` entry.
+type Target struct {
+	Format string
+	// Keys are the dotted paths to set to Values.Version; ignored by fixed-key formats.
+	Keys []string
+	// Labels are static OCI labels (dockerfile-labels only), keyed by the name after OCILabelPrefix.
+	Labels map[string]string
+}
+
+// Formats lists every accepted `format:` value, aliases included.
+var Formats = []string{"nix", "yaml", "yml", "helm", "toml", "json", "plain", "text", "go", "dockerfile-labels"}
+
+// KnownFormat reports whether format names an engine.
+func KnownFormat(format string) bool {
+	for _, f := range Formats {
+		if f == format {
+			return true
+		}
+	}
+	return false
+}
+
+// Stamp applies the engine for t.Format to `content`, returning the rewritten
 // file and a one-line "what changed" description. Returns an error if the
 // engine can't unambiguously determine where to write.
 //
-// `keys` is the list of dotted-path keys to update; all get set to `newVal`.
-// For "plain" and "helm" formats, keys is ignored — "plain" replaces the
-// whole file, "helm" has fixed keys (version + appVersion).
-func Stamp(format string, content []byte, keys []string, newVal string) ([]byte, string, error) {
-	switch format {
+// Keyed engines set every t.Keys path to v.Version.
+// Fixed-key engines ignore t.Keys: "plain" replaces the whole file, "helm" writes version + appVersion,
+// and "dockerfile-labels" writes the computed OCI labels plus t.Labels.
+func Stamp(t Target, content []byte, v Values) ([]byte, string, error) {
+	keys, newVal := t.Keys, v.Version
+	switch t.Format {
 	case "nix":
 		return stampNix(content, keys, newVal)
 	case "yaml", "yml":
@@ -38,8 +69,10 @@ func Stamp(format string, content []byte, keys []string, newVal string) ([]byte,
 		return stampPlain(content, newVal)
 	case "go":
 		return stampGo(content, keys, newVal)
+	case "dockerfile-labels":
+		return stampDockerfileLabels(content, t.Labels, v)
 	default:
-		return nil, "", fmt.Errorf("unknown stamp format %q (want: nix, yaml, helm, toml, json, plain, go)", format)
+		return nil, "", fmt.Errorf("unknown stamp format %q (want one of %s)", t.Format, strings.Join(Formats, ", "))
 	}
 }
 
@@ -48,10 +81,16 @@ func Stamp(format string, content []byte, keys []string, newVal string) ([]byte,
 // whether to require keys before dispatching to Stamp.
 func FormatHasFixedKeys(format string) bool {
 	switch format {
-	case "plain", "text", "helm":
+	case "plain", "text", "helm", "dockerfile-labels":
 		return true
 	}
 	return false
+}
+
+// FormatRecordsCommit reports whether a format writes values that identify the commit being built (revision, created).
+// A file holding those can't truthfully be part of that same commit, so `seal` skips such targets; they're stamped at build time.
+func FormatRecordsCommit(format string) bool {
+	return format == "dockerfile-labels"
 }
 
 // --- nix --------------------------------------------------------------------
