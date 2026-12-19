@@ -27,12 +27,12 @@ In GitHub Actions, check out with `fetch-depth: 0` and run `hanko version --form
 |                          | GitVersion                                                    | hanko                                                                         |
 | ------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Runtime                  | .NET tool, Docker image or GitHub Action                       | One static Go binary that shells out to `git`                                 |
-| Config                   | `GitVersion.yml`; behaviour depends on `mode` / `deployment-mode`, whose meaning changed between v5 and v6 | Optional `.hanko.yaml`; no modes, one fixed policy set (mainline, `release/X.Y`, `hotfix/*`, everything else) |
+| Config                   | `GitVersion.yml`; behaviour depends on `mode` / `deployment-mode`, whose meaning changed between v5 and v6 | Optional `.hanko.yaml`; no modes; an ordered `branches:` list, first match wins (defaults: mainline, `release/X.Y`, `hotfix/*`, everything else) |
 | Base version             | Merge-history walk, version strategies, `next-version`         | Nearest reachable tag (`git describe`), nothing else                          |
 | Bump direction           | `+semver: minor` commit messages, branch `increment`           | Conventional Commits (`feat:`, `fix:`, `feat!:`) by default, or the branch `increment` with `bump-strategy: fixed` |
-| Commits since tag        | In the pre-release number or build metadata, depending on mode | Always build metadata only: `1.2.4+5.abc1234`                                 |
+| Commits since tag        | In the pre-release number or build metadata, depending on mode | Build metadata (`1.2.4+5.abc1234`); on labelled branches also the pre-release number (`1.2.3-feature-foo.5+5.abc1234`) |
 | CI detection             | Reads build-server variables                                   | None: the branch comes from `git` alone (D-007)                               |
-| GitHub Actions outputs   | PascalCase variables (`semVer`, `fullSemVer`, …)               | `--format gha`: frozen dashed names (`full`, `major-minor`, `short-sha`, …)    |
+| GitHub Actions outputs   | camelCase outputs (`semVer`, `fullSemVer`, …)                  | `--format gha`: frozen dashed names (`full`, `major-minor`, `short-sha`, …)    |
 | Creates tags             | No                                                            | `hanko tag [--push]`                                                          |
 | Stamps files             | .NET assembly info and project files                           | `pyproject.toml`, `package.json`, `Cargo.toml`, `Chart.yaml`, `flake.nix`, `VERSION` (`hanko stamp`) |
 | Docker / Go build args   | No                                                            | `version docker tags`, `version docker labels`, `version go-ldflags`          |
