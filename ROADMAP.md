@@ -263,7 +263,7 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 - [x] Cross-platform CI: full `go test ./...` (smoke included) on `linux/x86_64` (Nix job), plus `linux/arm64`, `darwin/arm64` and `windows/x86_64` via `actions/setup-go` with no Nix.
   Tests that fake a failing git use a copy of the test binary as the shim rather than a `#!/bin/sh` script, which Windows can't find on PATH.
 - [x] Golangci-lint clean (0 issues across `./...`); wired as `checks.golangci-lint` so it runs under `nix flake check`.
-- [x] Coverage > 70% on `internal/version` (currently 82.4%); every `internal/*` package above 70% except `internal/logging` (small, 0%).
+- [x] Coverage > 70% on `internal/version` (currently 82.4%); every `internal/*` package above 70% (`internal/logging` at 100%).
 - [x] **Smoke-test reorg.**
   `test/smoke/smoke.sh` (~880 lines, ~130 assertions) migrated to `go test ./test/smoke/...`, one `Test*` per section, parallel across repos.
   The test binary re-execs itself as hanko, so plain `go test ./...` covers smoke with no prior build — the precondition for a non-Nix Windows job.
