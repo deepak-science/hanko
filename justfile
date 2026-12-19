@@ -19,6 +19,10 @@ smoke:
 flows:
     nix develop --command bash test/flows/flows.sh
 
+# cold-start benchmark: `hanko version` on a synthetic 10k-commit repo (`just build && just bench ./result/bin/hanko` times the real build)
+bench hanko="":
+    HANKO={{ hanko }} nix develop --command go test -run '^$' -bench . -benchtime 200x -count 3 ./test/perf/...
+
 # run smoke + flows
 check-cli: smoke flows
 
