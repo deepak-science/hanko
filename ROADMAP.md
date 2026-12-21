@@ -62,12 +62,12 @@ Compute a meaningful SemVer from tags + commit count + branch.
 - [x] Unit tests with table-driven fixtures (small temp repos via `git init`).
 - [x] **Pulled forward from M4:** `--format gha` emits the cicd resolve-version contract shape directly to `$GITHUB_OUTPUT`.
 
-### Decisions to make in M1
+### Decisions made in M1
 
-- **go-git or shell out?**
-  Skeleton shells out for portability.
-  Reassess once we have ~10 git calls per invocation.
-  Likely keep shelling out for v1 and cache results in-process.
+- **Resolved: keep shelling out to `git` for v1 (D-027).**
+  The reassess-at-~10-calls threshold has been reached: one `hanko version` run spawns exactly 10 git processes, all in a single `gitinfo.Read` pass (`GIT_TRACE` count, 2026-12-19).
+  Cost is well inside the M7 budget: `just bench` measures 46–51ms median and 52–83ms p95 per whole run (per-pass ranges over nine passes; see M7) on the 10k-commit synthetic repo, against the < 100ms target.
+  go-git stays off the table until a measured latency problem shows up.
 - **Config file format.**
   `.hanko.yaml` at repo root, optional, with branch policy overrides.
   Keep field names borrowed from GitVersion (`branches.*.label`, `branches.*.increment`); `mode` was later dropped (D-013).
@@ -265,7 +265,9 @@ Asking the user to run two tools to answer one question is poor ergonomics.
 - [x] Cross-platform CI: full `go test ./...` (smoke included) on `linux/x86_64` (Nix job), plus `linux/arm64`, `darwin/arm64` and `windows/x86_64` via `actions/setup-go` with no Nix.
   Tests that fake a failing git use a copy of the test binary as the shim rather than a `#!/bin/sh` script, which Windows can't find on PATH.
 - [x] Golangci-lint clean (0 issues across `./...`); wired as `checks.golangci-lint` so it runs under `nix flake check`.
-- [x] Coverage > 70% on `internal/version` (currently 82.4%); every `internal/*` package above 70% (`internal/logging` at 100%).
+- [x] Coverage > 70% on `internal/version` (74.2%, down from 82.4%); every tested `internal/*` package above 70%: `bump` 100%, `config` 91.2%, `gitinfo` 91.5%, `gittag` 82.9%, `logging` 100%, `stamper` 95.3% (`go test -cover ./...`, 2026-12-21).
+  Below 70%: `internal/testrepo` at 0.0%, a test-only fixture helper with no tests of its own.
+  `cmd` (26.8%) is outside `internal/*`; `test/smoke` exercises it through the re-exec'd binary, which `-cover` doesn't count.
 - [x] **Smoke-test reorg.**
   `test/smoke/smoke.sh` (~880 lines, ~130 assertions) migrated to `go test ./test/smoke/...`, one `Test*` per section, parallel across repos.
   The test binary re-execs itself as hanko, so plain `go test ./...` covers smoke with no prior build — the precondition for a non-Nix Windows job.
@@ -285,7 +287,7 @@ Asking the user to run two tools to answer one question is poor ergonomics.
   `TestOutputFieldNamesFrozen` pins the `--format json` and `--format gha` field names; README "Output stability" states the promise.
 - `hanko version` cold-start latency < 100ms on a 10k-commit repo.
   `just bench` (`test/perf`) measures it; no CI assertion, since shared runners are too noisy.
-  _Measured: 46–51ms median, 53–83ms p95 over six 200-run passes (nix-built binary, 10k commits, 4 tags, AMD Ryzen 7 8840HS under WSL2, 2026-12-19)._
+  _Measured: 46–51ms median, 52–83ms p95 (each the range of per-pass values) over nine 200-run passes: six with the nix-built binary, three with the re-exec'd test binary (plain `just bench`; per-pass medians 46.8ms, p95 52.0–54.3ms). 10k commits, 4 tags, AMD Ryzen 7 8840HS under WSL2, 2026-12-19._
 - [x] README has a 30-second quickstart and a side-by-side comparison with GitVersion.
 - Tagged `v1.0.0`.
   Released as a static binary on GitHub Releases plus a Nix package in this flake.

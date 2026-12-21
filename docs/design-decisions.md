@@ -86,6 +86,13 @@ Add to this as you go; revisit collectively rather than litigating each one in i
   Costs one `git ls-remote` per push URL per run.
   **Not covered**: only the latest reachable tag is checked, so an unpublished tag older than that stays local; `push-remote: ""` checks nothing.
 
+- **D-027 — Keep shelling out to `git` for v1; no go-git.**
+  ROADMAP M1 deferred this until ~10 git calls per invocation. `hanko version` is there now: one `gitinfo.Read` pass spawns exactly 10 git processes (`rev-parse` ×5, `describe`, `rev-list --count`, `status --porcelain`, `log -1`, `log <tag>..HEAD`), and nothing else in the command calls git.
+  Cost: `just bench` on the 10k-commit synthetic repo gives 46–51ms median and 52–83ms p95 per whole run, spawns included (range of per-pass values over nine 200-run passes, AMD Ryzen 7 8840HS under WSL2, 2026-12-19; see ROADMAP M7). The median is about half the < 100ms M7 budget, and even the worst p95 tail stays under it.
+  **Why not go-git.** It would add a large dependency tree to a tool with three direct dependencies (cobra, yaml.v3, xdg), plus a second git implementation whose behaviour on shallow clones, linked worktrees and in-progress operations would need re-verifying against real git. That buys nothing measurable at these numbers.
+  Already cached in-process: `Read` collects the `<tag>..HEAD` commits for the bump strategy in the same pass, so no caller re-runs git for them.
+  Revisit only if `just bench` shows the budget at risk.
+
 - **D-028 — `dockerfile-labels` is a build-time stamp target; `seal` skips it.**
   The engine writes `revision` (HEAD's SHA) and `created` (HEAD's commit date) alongside `version`.
   Under seal, HEAD at stamp time is the release commit's parent, so a committed Dockerfile would name the wrong commit — and no commit can contain its own SHA.
