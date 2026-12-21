@@ -46,7 +46,8 @@ scan() {
 check_commits() {
 	local range=$1 sha bad=0
 	local -a shas
-	mapfile -t shas < <(git rev-list --no-merges "$range")
+	# Merge commits are checked too: they can carry the same trailers.
+	mapfile -t shas < <(git rev-list "$range")
 	for sha in "${shas[@]}"; do
 		git log -1 --format=%B "$sha" | scan "commit $sha: " || bad=1
 	done
@@ -99,7 +100,7 @@ self_test() {
 	done
 
 	# End to end: a throwaway repo with one clean and one attributed commit.
-	local tmp out base clean dirty
+	local tmp out base clean dirty merge
 	tmp=$(mktemp -d)
 	# shellcheck disable=SC2064 # expand $tmp now
 	trap "rm -rf '$tmp'" RETURN
@@ -111,6 +112,12 @@ self_test() {
 	clean=$(git rev-parse HEAD)
 	git commit -q --allow-empty -m "Add thing" -m "${bad[0]}"
 	dirty=$(git rev-parse HEAD)
+	# A clean side branch merged back with an attributed merge message.
+	git checkout -q -b side "$base"
+	git commit -q --allow-empty -m "Side change"
+	git checkout -q --detach "$clean"
+	git merge -q --no-ff side -m "Merge side" -m "${bad[0]}"
+	merge=$(git rev-parse HEAD)
 	unset -f git
 	if ! (cd "$tmp" && check_commits "$base..$clean") >/dev/null; then
 		echo "FAIL: e2e clean range refused" >&2
@@ -121,6 +128,13 @@ self_test() {
 		fail=1
 	elif [[ $out != *"commit $dirty: ${bad[0]}"* ]]; then
 		echo "FAIL: e2e output does not name the commit and line: $out" >&2
+		fail=1
+	fi
+	if out=$(cd "$tmp" && check_commits "$base..$merge" 2>/dev/null); then
+		echo "FAIL: e2e attributed merge commit accepted" >&2
+		fail=1
+	elif [[ $out != *"commit $merge: ${bad[0]}"* ]]; then
+		echo "FAIL: e2e output does not name the merge commit and line: $out" >&2
 		fail=1
 	fi
 	if printf '%s\n' "Summary" "${bad[5]}" | check_body >/dev/null 2>&1; then
