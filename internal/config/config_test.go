@@ -249,6 +249,42 @@ func TestLoad_validationErrors(t *testing.T) {
 `,
 			wantInErr: "stamp-targets[0]",
 		},
+		{
+			name: "labels on a non-dockerfile format",
+			yaml: `stamp-targets:
+  - path: Chart.yaml
+    format: helm
+    labels: {title: demo}
+`,
+			wantInErr: "stamp-targets[0].labels: only valid with format: dockerfile-labels",
+		},
+		{
+			name: "computed label configured",
+			yaml: `stamp-targets:
+  - path: Dockerfile
+    format: dockerfile-labels
+    labels: {version: "1.0.0"}
+`,
+			wantInErr: "stamp-targets[0].labels.version: not one of source|title",
+		},
+		{
+			name: "empty label value",
+			yaml: `stamp-targets:
+  - path: Dockerfile
+    format: dockerfile-labels
+    labels: {source: ""}
+`,
+			wantInErr: "stamp-targets[0].labels.source: empty value",
+		},
+		{
+			name: "multi-line label value",
+			yaml: `stamp-targets:
+  - path: Dockerfile
+    format: dockerfile-labels
+    labels: {title: "a\nb"}
+`,
+			wantInErr: "stamp-targets[0].labels.title: value must be a single line",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -284,6 +320,13 @@ func TestLoad_fixedKeysFormatsAcceptOmittedKeys(t *testing.T) {
   - path: charts/demo/Chart.yaml
     format: helm
 `,
+		"dockerfile-labels": `stamp-targets:
+  - path: Dockerfile
+    format: dockerfile-labels
+    labels:
+      source: https://example.com/demo
+      title: demo
+`,
 	}
 	for name, yaml := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -295,6 +338,14 @@ func TestLoad_fixedKeysFormatsAcceptOmittedKeys(t *testing.T) {
 				t.Errorf("format %q with no keys should pass validation, got: %v", name, err)
 			}
 		})
+	}
+}
+
+func TestStampTarget_Engine(t *testing.T) {
+	s := StampTarget{Path: "Dockerfile", Format: "dockerfile-labels", Key: "ignored", Labels: map[string]string{"title": "demo"}}
+	e := s.Engine()
+	if e.Format != "dockerfile-labels" || e.Labels["title"] != "demo" || len(e.Keys) != 1 || e.Keys[0] != "ignored" {
+		t.Errorf("Engine() = %+v", e)
 	}
 }
 

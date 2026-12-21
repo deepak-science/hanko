@@ -96,6 +96,7 @@ Stamp commands come in two flavors, sorted by what they touch:
 
 - **Build-time emitters (stdout).** Under `hanko version`.
   `version go-ldflags` prints `-X main.version=…` for splicing into `go build`.
+  Repeatable `--var name=value` stamps extra string vars on the same package (`--var builtBy="$USER"`): names must be Go identifiers and may not repeat or reuse `version`/`commit`/`date`; values are literal and quoted for `-ldflags` when they hold spaces; extras follow the built-ins sorted by name.
   `version docker tags <image>` prints the image-ref fan-out — `<full>` / `<major>.<minor>` / `<major>` only when HEAD is a release tag (an untagged mainline build gets just `<branch>-<sha>`), plus `:latest` when you opt in with `--latest-on-release-tag` (release-only) or `--latest-on-default-branch` (edge, tracks mainline).
   `version docker labels` emits `--label org.opencontainers.image.*` args.
   These run on every build, don't touch the repo, and any dirtied worktree from a build directory is discarded with it. No config file is consulted — pass flags explicitly so your build script tells the whole story at the call site.
@@ -104,6 +105,8 @@ Stamp commands come in two flavors, sorted by what they touch:
   `stamp` (no args) reads `stamp-targets:` from `.hanko.yaml` and applies every declared target in one pass — works across `pyproject.toml`, `package.json`, `Cargo.toml`, `Chart.yaml`, `flake.nix`, plain `VERSION` files.
   `stamp <format>` (e.g. `stamp helm`, `stamp nix`, `stamp plain`) is a positional filter: same config, only the targets whose `format:` matches. Useful as a build-step that touches one kind of file.
   These mutate source files that record the project's version; they're release-time operations, not build-time.
+  The exception is `format: dockerfile-labels`, which rewrites existing `LABEL org.opencontainers.image.*` values in a Dockerfile (version, revision, created, plus `source` / `title` from config) for builders that only read the Dockerfile.
+  It records HEAD's SHA, so it is a build-time step: run `hanko stamp dockerfile-labels` before the build and discard the edit; `hanko seal` skips it.
 
 ### Release rite (`hanko seal`)
 
@@ -111,7 +114,7 @@ Stamp commands come in two flavors, sorted by what they touch:
 It effectively does `hanko stamp -> git commit -> hanko tag --push`.
 
 1. **Pre-flight.** Refuse a dirty worktree (so the release commit only contains what seal produced) or a detached HEAD. Refuse pre-release versions unless `seal.refuse-prerelease: false`.
-2. **Stamp targets.** Apply every `stamp-targets:` entry to the computed version. Failures abort the seal.
+2. **Stamp targets.** Apply every `stamp-targets:` entry to the computed version, except build-time `dockerfile-labels` targets. Failures abort the seal before any file is written.
 3. **Pre-commit hooks.** Run `seal.pre-commit:` commands in order — changelog generation, lockfile regeneration, anything that produces files that should be in the release commit. Templated args (`{semver}`, `{full}`, `{major}`, etc.) expand to fields of the computed version.
 4. **Commit.** A single release commit with everything the previous steps produced, using `seal.commit-message:` (default `Release {semver}`).
 5. **Tag.** Annotated tag matching `hanko tag` semantics.
@@ -133,7 +136,7 @@ Anyone who prefers a hand-rolled recipe can still call the primitives directly �
 | `hanko tag [--push]`                 | Create (and optionally push) an annotated git tag for that version. Re-running `--push` on an already-tagged HEAD pushes the tag if the remote lacks it. |
 | `hanko seal [--dry-run]`             | Run the release rite: stamp targets → run hooks → commit → tag → push  |
 | `hanko stamp [format]`               | Apply declared `stamp-targets:`. With `[format]`, only targets whose `format:` matches (`hanko stamp helm`, `hanko stamp nix`, …). |
-| `hanko version go-ldflags`           | Emit `-X main.version=… -X main.commit=… -X main.date=…` for `go build` |
+| `hanko version go-ldflags`           | Emit `-X main.version=… -X main.commit=… -X main.date=…` for `go build`; `--package` retargets, repeatable `--var name=value` adds extras |
 | `hanko version docker tags <image>`  | Fan version out into `<image>:<full>`, `:<major.minor>`, `:<major>`, `:latest`, `:<branch>-<sha>` |
 | `hanko version docker labels`        | Emit `org.opencontainers.image.*` labels as `--label` args              |
 | `hanko config show`                  | Print the resolved (merged-with-defaults) `.hanko.yaml`                |

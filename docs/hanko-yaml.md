@@ -142,12 +142,54 @@ stamp-targets:
 
   - path: VERSION
     format: plain    # whole file is the value; no key needed
+
+  - path: Dockerfile             # build-time target; seal skips it
+    format: dockerfile-labels    # fixed labels: version, revision, created
+    labels:                      # optional static labels
+      source: https://github.com/acme/demo
+      title: demo
 ```
 
 `key:` is the singular form (one key) and `keys:` is the list form (when several attrs in the same file get the same value, like Chart.yaml's `version` + `appVersion`).
-A target must set exactly one of them — except for fixed-keys engines (`plain`, `text`, `helm`), which determine their own keys and ignore both.
+A target must set exactly one of them — except for fixed-keys engines (`plain`, `text`, `helm`, `dockerfile-labels`), which determine their own keys and ignore both.
+`labels:` is only valid with `format: dockerfile-labels`.
+
+`hanko stamp --dry-run` prints each target's one-line summary followed by a zero-context unified diff of the lines it would change.
+All targets are computed before any file is written, so one refusal leaves every file untouched.
 
 The `helm` engine is the recommended shape for `Chart.yaml`: it knows the file always has top-level `version` + `appVersion`, and Helm's convention that `appVersion` should remain a quoted string even if it looks numeric. The generic `yaml` engine still works (with explicit `keys: [version, appVersion]`) if you need to override.
+
+### `dockerfile-labels` — OCI labels in a Dockerfile
+
+For builders that only read the Dockerfile (no `docker build $(hanko version docker labels …)` splice), the `dockerfile-labels` engine rewrites existing `LABEL org.opencontainers.image.*` values in place:
+
+| Label                               | Value                                  |
+| ----------------------------------- | -------------------------------------- |
+| `org.opencontainers.image.version`  | `Version.SemVer` (always)              |
+| `org.opencontainers.image.revision` | full HEAD SHA (always)                 |
+| `org.opencontainers.image.created`  | HEAD committer date, RFC 3339 (always) |
+| `org.opencontainers.image.source`   | `labels.source`, when set              |
+| `org.opencontainers.image.title`    | `labels.title`, when set               |
+
+It is the same label set `hanko version docker labels --source … --title …` emits, and `created` is the commit date, so the result is reproducible for a given commit.
+
+The engine edits, never inserts: every label it would write must already be in the file, and a missing one is an error naming it.
+Seed the Dockerfile with placeholders once:
+
+```dockerfile
+LABEL org.opencontainers.image.version="0.0.0" \
+      org.opencontainers.image.revision=unset \
+      org.opencontainers.image.created=unset
+```
+
+What it handles: single- and multi-line `LABEL` (escape continuations, with comment and blank lines inside them), several pairs per line, quoted keys, double-, single- or un-quoted values (the quote style is kept, and switched to double quotes when the new value needs them), lowercase `label`, `ONBUILD LABEL`, the `# escape=` directive, CRLF files, and heredoc bodies (skipped, never edited).
+As in BuildKit, only an unquoted word starting with `<<` (optionally after file-descriptor digits, as in `3<<EOF`) in `RUN` / `COPY` / `ADD` opens a heredoc; one whose terminator never comes is an error.
+A label repeated across `LABEL` lines, `ONBUILD LABEL`s or stages is rewritten everywhere if all copies agree and refused if they differ (the D-015 rule).
+What it refuses: the legacy `LABEL key value` form, a value that references a build variable (`$VERSION`, which hanko won't replace with a literal), and a value split across lines.
+
+**Build-time, not release-time** (D-028).
+`revision` and `created` name the commit being built, which a commit can't contain, so `hanko seal` skips `dockerfile-labels` targets and says so.
+Run `hanko stamp dockerfile-labels` in the build job before `docker build`, and discard the edit with the build directory.
 
 ### Engine choice — line-based first
 
@@ -249,7 +291,7 @@ pre-commit command args.
 1. **Pre-flight**.
    Refuse if the worktree is dirty (the seal is meant to be atomic; pre-existing dirt would get folded into the release commit).
    Refuse if `refuse-prerelease: true` and the computed version is a pre-release.
-2. **Stamp** all declared targets.
+2. **Stamp** all declared targets, except build-time `dockerfile-labels` ones (D-028).
 3. **Run hooks** from `pre-commit:` in declared order, in the repo root.
    Each command sees the post-stamp worktree.
    Any stdout is forwarded.
@@ -312,8 +354,7 @@ hanko taking sides.
   Some teams use `release-x.y.z` for pre-releases and `v.x.y.z` for releases.
   Probably YAGNI for v1.
 - **Stamp-target dry-run UX.**
-  Should `hanko stamp --dry-run` (no args, reads config) emit a per-target diff like the existing per-format `--dry-run`?
-  Almost certainly yes; the noise is fine because the dry-run is opt-in.
+  Closed: `hanko stamp --dry-run` prints each target's summary plus a zero-context unified diff.
 - **What does `hanko stamp <name>` do?**
   Looks up a single declared target by `path` or a future `name:` field?
   Useful for "rebuild just Chart.yaml" flows; needs naming policy.
