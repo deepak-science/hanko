@@ -123,8 +123,11 @@ Two subcommands, deliberately split so each composes independently:
 - [x] `hanko version docker labels` — emits `org.opencontainers.image.*` labels (stdout only).
   Always sets `version`, `revision`, `created`; `--source` and `--title` are caller-supplied.
   For build-time use: splice via `docker build $(hanko version docker labels …)`. For on-disk: redirect — `hanko version docker labels > labels.txt`.
-- [ ] Patch-shaped Dockerfile LABEL engine (`format: dockerfile-labels` as a `stamp-targets:` format that rewrites existing `LABEL org.opencontainers.image.*` lines in a Dockerfile in place).
-  Parked — the file-shape is patch-friendly, but the immediate use case is build-time labels, which the stdout emitter covers.
+- [x] Patch-shaped Dockerfile LABEL engine (`format: dockerfile-labels` as a `stamp-targets:` format that rewrites existing `LABEL org.opencontainers.image.*` lines in a Dockerfile in place).
+  Always writes `version`, `revision`, `created`; `source` / `title` from the target's `labels:`.
+  Edits existing labels only (missing → error); handles multi-line `LABEL`, quoting, `# escape=`, heredocs; refuses legacy form and `$VAR` values.
+  Build-time target: `seal` skips it because the release commit can't record its own SHA (D-028).
+  `hanko stamp --dry-run` now prints a unified diff per target.
 - [ ] Image-mutation mode (call `docker buildx imagetools` to attach labels to an already-built image).
   Deferred — the build-time emitter covers the primary use.
 

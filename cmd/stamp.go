@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dmallubhotla/hanko/internal/config"
 	"github.com/dmallubhotla/hanko/internal/stamper"
@@ -24,7 +25,9 @@ With a positional ` + "`[format]`" + ` argument, only targets whose ` + "`format
 
 For build-time emitters that print to stdout (Go ldflags, container tags, OCI labels), see ` + "`hanko version go-ldflags`" + ` and ` + "`hanko version docker tags|labels`" + `.
 
-` + "`--dry-run`" + ` prints per-target before/after summaries without writing.`,
+` + "`--dry-run`" + ` prints each target's summary and a unified diff of the lines it would change, without writing.
+
+` + "`format: dockerfile-labels`" + ` rewrites existing ` + "`LABEL org.opencontainers.image.*`" + ` values (version, revision, created, plus any ` + "`labels:`" + ` from config). It records HEAD's identity, so run it at build time; ` + "`hanko seal`" + ` skips it.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		filter := ""
@@ -70,11 +73,20 @@ func filterTargetsByFormat(targets []config.StampTarget, format string) []config
 	return out
 }
 
+// applyStampTargets stamps every target, or with dryRun prints each one's summary and diff.
+// All engines run before any file is written, so a target the engine refuses leaves every file untouched.
 func applyStampTargets(targets []config.StampTarget, v version.Version, dryRun bool) error {
+	vals := stamper.Values{Version: v.SemVer, Revision: v.Sha, Created: v.CommitDate}
+	type result struct {
+		t             config.StampTarget
+		abs, desc     string
+		orig, updated []byte
+	}
+	var results []result
 	for _, t := range targets {
-		keys := t.EffectiveKeys()
-		// Some engines (plain, helm) determine their own keys.
-		if !stamper.FormatHasFixedKeys(t.Format) && len(keys) == 0 {
+		eng := t.Engine()
+		// Some engines (plain, helm, dockerfile-labels) determine their own keys.
+		if !stamper.FormatHasFixedKeys(t.Format) && len(eng.Keys) == 0 {
 			return fmt.Errorf("stamp-target %q (%s): `key` or `keys` required", t.Path, t.Format)
 		}
 		abs := t.Path
@@ -85,22 +97,82 @@ func applyStampTargets(targets []config.StampTarget, v version.Version, dryRun b
 		if err != nil {
 			return fmt.Errorf("read %s: %w", t.Path, err)
 		}
-		updated, desc, err := stamper.Stamp(t.Format, orig, keys, v.SemVer)
+		updated, desc, err := stamper.Stamp(eng, orig, vals)
 		if err != nil {
 			return fmt.Errorf("%s: %w", t.Path, err)
 		}
+		results = append(results, result{t, abs, desc, orig, updated})
+	}
+	for _, r := range results {
 		if dryRun {
-			fmt.Printf("%s (%s): %s\n", t.Path, t.Format, desc)
+			fmt.Printf("%s (%s): %s\n", r.t.Path, r.t.Format, r.desc)
+			fmt.Print(lineDiff(r.t.Path, r.orig, r.updated))
 			continue
 		}
-		if !bytes.Equal(orig, updated) {
-			if err := os.WriteFile(abs, updated, 0o644); err != nil {
-				return fmt.Errorf("write %s: %w", t.Path, err)
+		if !bytes.Equal(r.orig, r.updated) {
+			if err := os.WriteFile(r.abs, r.updated, 0o644); err != nil {
+				return fmt.Errorf("write %s: %w", r.t.Path, err)
 			}
 		}
-		fmt.Printf("%s: %s\n", t.Path, desc)
+		fmt.Printf("%s: %s\n", r.t.Path, r.desc)
 	}
 	return nil
+}
+
+// lineDiff renders a zero-context unified diff of a stamp.
+// The engines rewrite lines in place, so equal line counts pair up line by line; otherwise (plain) the whole file is one hunk.
+func lineDiff(path string, before, after []byte) string {
+	if bytes.Equal(before, after) {
+		return "  (no change)\n"
+	}
+	a, b := diffLines(before), diffLines(after)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "--- a/%s\n+++ b/%s\n", path, path)
+	hunk := func(start int, old, new []string) {
+		fmt.Fprintf(&sb, "@@ -%s +%s @@\n", hunkRange(start, len(old)), hunkRange(start, len(new)))
+		for _, l := range old {
+			sb.WriteString("-" + l + "\n")
+		}
+		for _, l := range new {
+			sb.WriteString("+" + l + "\n")
+		}
+	}
+	if len(a) != len(b) {
+		hunk(1, a, b)
+		return sb.String()
+	}
+	for i := 0; i < len(a); {
+		if a[i] == b[i] {
+			i++
+			continue
+		}
+		j := i
+		for j < len(a) && a[j] != b[j] {
+			j++
+		}
+		hunk(i+1, a[i:j], b[i:j])
+		i = j
+	}
+	return sb.String()
+}
+
+// diffLines splits content into lines, dropping the empty element after a trailing newline.
+func diffLines(content []byte) []string {
+	s := strings.TrimSuffix(string(content), "\n")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func hunkRange(start, n int) string {
+	switch n {
+	case 1:
+		return fmt.Sprint(start)
+	case 0:
+		return fmt.Sprintf("%d,0", start-1)
+	}
+	return fmt.Sprintf("%d,%d", start, n)
 }
 
 func configSourceOrDefault(cfg *config.Config) string {

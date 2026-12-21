@@ -18,6 +18,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strings"
 
 	"github.com/dmallubhotla/hanko/internal/stamper"
 	"gopkg.in/yaml.v3"
@@ -79,12 +81,19 @@ type Config struct {
 type StampTarget struct {
 	// Path is relative to the repo root.
 	Path string `yaml:"path"`
-	// Format selects the engine: "toml", "yaml", "json", "nix", "plain".
+	// Format selects the engine; stamper.Formats lists them.
 	Format string `yaml:"format"`
 	// Key is the single dotted path to stamp. Either Key or Keys must be set.
 	Key string `yaml:"key,omitempty"`
 	// Keys is the list form for files where multiple paths get the same value.
 	Keys []string `yaml:"keys,omitempty"`
+	// Labels are static OCI label values for `format: dockerfile-labels`, keyed by the name after `org.opencontainers.image.` (source, title).
+	Labels map[string]string `yaml:"labels,omitempty"`
+}
+
+// Engine returns the stamper's view of the target.
+func (s StampTarget) Engine() stamper.Target {
+	return stamper.Target{Format: s.Format, Keys: s.EffectiveKeys(), Labels: s.Labels}
 }
 
 // EffectiveKeys returns the keys to stamp, normalising Key/Keys into a list.
@@ -245,18 +254,49 @@ func validate(c *Config) error {
 		if s.Path == "" {
 			return fmt.Errorf("stamp-targets[%d].path: required", i)
 		}
-		switch s.Format {
-		case "":
-			return fmt.Errorf("stamp-targets[%d].format: required (one of toml|yaml|yml|json|nix|helm|plain|text|go)", i)
-		case "toml", "yaml", "yml", "json", "nix", "helm", "plain", "text", "go":
-		default:
-			return fmt.Errorf("stamp-targets[%d].format: %q is not one of toml|yaml|yml|json|nix|helm|plain|text|go", i, s.Format)
+		formats := strings.Join(stamper.Formats, "|")
+		if s.Format == "" {
+			return fmt.Errorf("stamp-targets[%d].format: required (one of %s)", i, formats)
+		}
+		if !stamper.KnownFormat(s.Format) {
+			return fmt.Errorf("stamp-targets[%d].format: %q is not one of %s", i, s.Format, formats)
+		}
+		if err := validateLabels(s); err != nil {
+			return fmt.Errorf("stamp-targets[%d].%w", i, err)
 		}
 		if s.Key != "" && len(s.Keys) > 0 {
 			return fmt.Errorf("stamp-targets[%d]: set either key: or keys:, not both", i)
 		}
 		if !stamper.FormatHasFixedKeys(s.Format) && s.Key == "" && len(s.Keys) == 0 {
 			return fmt.Errorf("stamp-targets[%d]: must set key: or keys:, neither was set", i)
+		}
+	}
+	return nil
+}
+
+// validateLabels checks a target's `labels:`; errors are prefixed for "stamp-targets[i]." by the caller.
+func validateLabels(s StampTarget) error {
+	if len(s.Labels) == 0 {
+		return nil
+	}
+	if s.Format != "dockerfile-labels" {
+		return fmt.Errorf("labels: only valid with format: dockerfile-labels")
+	}
+	names := make([]string, 0, len(s.Labels))
+	for name := range s.Labels {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !stamper.IsStaticOCILabel(name) {
+			return fmt.Errorf("labels.%s: not one of %s (version, revision and created are always stamped from the computed version)", name, strings.Join(stamper.StaticOCILabels, "|"))
+		}
+		val := s.Labels[name]
+		if val == "" {
+			return fmt.Errorf("labels.%s: empty value; drop the key to leave the label untouched", name)
+		}
+		if strings.ContainsAny(val, "\r\n") {
+			return fmt.Errorf("labels.%s: value must be a single line", name)
 		}
 	}
 	return nil

@@ -105,6 +105,8 @@ Stamp commands come in two flavors, sorted by what they touch:
   `stamp` (no args) reads `stamp-targets:` from `.hanko.yaml` and applies every declared target in one pass — works across `pyproject.toml`, `package.json`, `Cargo.toml`, `Chart.yaml`, `flake.nix`, plain `VERSION` files.
   `stamp <format>` (e.g. `stamp helm`, `stamp nix`, `stamp plain`) is a positional filter: same config, only the targets whose `format:` matches. Useful as a build-step that touches one kind of file.
   These mutate source files that record the project's version; they're release-time operations, not build-time.
+  The exception is `format: dockerfile-labels`, which rewrites existing `LABEL org.opencontainers.image.*` values in a Dockerfile (version, revision, created, plus `source` / `title` from config) for builders that only read the Dockerfile.
+  It records HEAD's SHA, so it is a build-time step: run `hanko stamp dockerfile-labels` before the build and discard the edit; `hanko seal` skips it.
 
 ### Release rite (`hanko seal`)
 
@@ -112,7 +114,7 @@ Stamp commands come in two flavors, sorted by what they touch:
 It effectively does `hanko stamp -> git commit -> hanko tag --push`.
 
 1. **Pre-flight.** Refuse a dirty worktree (so the release commit only contains what seal produced) or a detached HEAD. Refuse pre-release versions unless `seal.refuse-prerelease: false`.
-2. **Stamp targets.** Apply every `stamp-targets:` entry to the computed version. Failures abort the seal.
+2. **Stamp targets.** Apply every `stamp-targets:` entry to the computed version, except build-time `dockerfile-labels` targets. Failures abort the seal before any file is written.
 3. **Pre-commit hooks.** Run `seal.pre-commit:` commands in order — changelog generation, lockfile regeneration, anything that produces files that should be in the release commit. Templated args (`{semver}`, `{full}`, `{major}`, etc.) expand to fields of the computed version.
 4. **Commit.** A single release commit with everything the previous steps produced, using `seal.commit-message:` (default `Release {semver}`).
 5. **Tag.** Annotated tag matching `hanko tag` semantics.
