@@ -109,8 +109,7 @@ go build -ldflags "$(hanko version go-ldflags --package main)" ./...
 
 - [x] Emits `-X main.version=<SemVer> -X main.commit=<sha> -X main.date=<commit-date>`.
 - [x] `--package` configurable.
-- [ ] Repeatable `--var name=value` for arbitrary extra stamps.
-  _Deferred — three fixed vars cover the common case._
+- [x] Repeatable `--var name=value` for arbitrary extra stamps (D-026).
 
 ### M3b — Docker / OCI labels & tags
 

@@ -96,6 +96,7 @@ Stamp commands come in two flavors, sorted by what they touch:
 
 - **Build-time emitters (stdout).** Under `hanko version`.
   `version go-ldflags` prints `-X main.version=…` for splicing into `go build`.
+  Repeatable `--var name=value` stamps extra string vars on the same package (`--var builtBy="$USER"`): names must be Go identifiers and may not repeat or reuse `version`/`commit`/`date`; values are literal and quoted for `-ldflags` when they hold spaces; extras follow the built-ins sorted by name.
   `version docker tags <image>` prints the image-ref fan-out — `<full>` / `<major>.<minor>` / `<major>` only when HEAD is a release tag (an untagged mainline build gets just `<branch>-<sha>`), plus `:latest` when you opt in with `--latest-on-release-tag` (release-only) or `--latest-on-default-branch` (edge, tracks mainline).
   `version docker labels` emits `--label org.opencontainers.image.*` args.
   These run on every build, don't touch the repo, and any dirtied worktree from a build directory is discarded with it. No config file is consulted — pass flags explicitly so your build script tells the whole story at the call site.
@@ -133,7 +134,7 @@ Anyone who prefers a hand-rolled recipe can still call the primitives directly �
 | `hanko tag [--push]`                 | Create (and optionally push) an annotated git tag for that version. Re-running `--push` on an already-tagged HEAD pushes the tag if the remote lacks it. |
 | `hanko seal [--dry-run]`             | Run the release rite: stamp targets → run hooks → commit → tag → push  |
 | `hanko stamp [format]`               | Apply declared `stamp-targets:`. With `[format]`, only targets whose `format:` matches (`hanko stamp helm`, `hanko stamp nix`, …). |
-| `hanko version go-ldflags`           | Emit `-X main.version=… -X main.commit=… -X main.date=…` for `go build` |
+| `hanko version go-ldflags`           | Emit `-X main.version=… -X main.commit=… -X main.date=…` for `go build`; `--package` retargets, repeatable `--var name=value` adds extras |
 | `hanko version docker tags <image>`  | Fan version out into `<image>:<full>`, `:<major.minor>`, `:<major>`, `:latest`, `:<branch>-<sha>` |
 | `hanko version docker labels`        | Emit `org.opencontainers.image.*` labels as `--label` args              |
 | `hanko config show`                  | Print the resolved (merged-with-defaults) `.hanko.yaml`                |

@@ -14,6 +14,18 @@ func TestGoLdflags(t *testing.T) {
 	contains(t, "has -X main.commit", "-X main.commit=", out)
 	contains(t, "has -X main.date", "-X main.date=", out)
 	contains(t, "honours --package", "-X example.com/foo.version=1.0.1", ok(t, r.Dir(), "version", "go-ldflags", "--package", "example.com/foo"))
+
+	t.Run("--var", func(t *testing.T) {
+		out := ok(t, r.Dir(), "version", "go-ldflags", "--package", "example.com/foo",
+			"--var", "zone=a,b", "--var", "builtBy=hello world")
+		contains(t, "built-ins first, extras sorted, spaces quoted, commas kept",
+			"-X example.com/foo.date="+git(r, "log", "-1", "--format=%cI")+" -X 'example.com/foo.builtBy=hello world' -X example.com/foo.zone=a,b", out)
+
+		contains(t, "duplicate --var", `"x" given more than once`, fails(t, r.Dir(), "version", "go-ldflags", "--var", "x=1", "--var", "x=2"))
+		contains(t, "built-in collision", "stamped by default", fails(t, r.Dir(), "version", "go-ldflags", "--var", "commit=x"))
+		contains(t, "bad name", "not a Go identifier", fails(t, r.Dir(), "version", "go-ldflags", "--var", "built-by=ci"))
+		contains(t, "no equals", "want name=value", fails(t, r.Dir(), "version", "go-ldflags", "--var", "builtBy"))
+	})
 }
 
 func TestDocker(t *testing.T) {
